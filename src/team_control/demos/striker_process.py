@@ -9,7 +9,7 @@ import time
 
 from team_control.motion.movement import RobotMovement
 from team_control.network.robot_command import RobotCommand
-from team_control.network.ssl_sockets import grSimSender
+from team_control.network.ssl_sockets import GrSimSender
 from team_control.sim.ball_idle_spawner import BallIdleSpawner
 from team_control.sim.send_ball_grsim import send_ball_to_grsim
 
@@ -17,17 +17,17 @@ from team_control.sim.send_ball_grsim import send_ball_to_grsim
 # Ball idle spawner parameters
 # --------------------------
 DIVISION = "B"  # 'A' or 'B'
+# grSim connection parameters
+SIM_IP = "127.0.0.1"
+CMD_LISTEN_PORT = 20011
+IS_YELLOW = False
+ROBOT_ID = 0
 
 
 def striker_process(wm) -> None:
-    # grSim connection parameters
-    SIM_IP = "127.0.0.1"
-    CMD_LISTEN_PORT = 20011
-    IS_YELLOW = False
-    ROBOT_ID = 0
 
     # Initialize grSim command sender
-    sender = grSimSender(ip=SIM_IP, port=CMD_LISTEN_PORT, is_yellow=IS_YELLOW)
+    sender = GrSimSender(ip=SIM_IP, port=CMD_LISTEN_PORT, is_yellow=IS_YELLOW)
 
     # Track world model
     version = 0
@@ -54,7 +54,7 @@ def striker_process(wm) -> None:
         if version < wm.get_version():
             version = wm.get_version()
             try:
-                robot_obj = wm.get_yellow_robots(isYellow=IS_YELLOW, robot_id=ROBOT_ID)
+                robot_obj = wm.get_yellow_robots(is_yellow=IS_YELLOW, robot_id=ROBOT_ID)
                 robot_pos = robot_obj.position
                 ball_pos = wm.get_latest_frame().ball.position
 

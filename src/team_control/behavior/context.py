@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import numpy as np
+from shapely.geometry import Point, Polygon
 
 if TYPE_CHECKING:
     from team_control.world.model import WorldModel
@@ -132,9 +133,8 @@ class RoleArea:
     def is_point_legal(
         self, context: RobotContext, x: float, y: float, is_goalie: bool = False
     ) -> bool:
-        from shapely.geometry import Point, Polygon
+        from team_control.motion.obstacles.helpers import ROBOT_RADIUS, defense_area_polygon_for_team
 
-        from team_control.motion.obstacles.helpers import defense_area_polygon_for_team
 
         area = self.for_team(context.is_yellow)
 
@@ -166,12 +166,8 @@ class RoleArea:
         """
         Projects (x, y) into the nearest legal point inside the role area and within field.
         """
-        from shapely.geometry import Point, Polygon
 
-        from team_control.motion.obstacles.helpers import (
-            ROBOT_RADIUS,
-            defense_area_polygon_for_team,
-        )
+        from team_control.motion.obstacles.helpers import ROBOT_RADIUS, defense_area_polygon_for_team
 
         area = self.for_team(context.is_yellow)
 
@@ -264,7 +260,7 @@ class WorldState:
         for is_yellow in [True, False]:
             for robot_id in range(16):  # SSL allows robot IDs 0-15
                 try:
-                    robot = wm.get_yellow_robots(isYellow=is_yellow, robot_id=robot_id)
+                    robot = wm.get_yellow_robots(is_yellow=is_yellow, robot_id=robot_id)
                     if robot is None:
                         continue
                     robot_pos: np.ndarray = robot.position  # type: ignore

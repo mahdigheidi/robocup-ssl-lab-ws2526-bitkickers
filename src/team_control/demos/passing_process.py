@@ -8,7 +8,7 @@ from team_control.behavior.context import WorldState
 from team_control.behavior.robot import Robot
 from team_control.behavior.roles import Passer
 from team_control.motion.obstacles.helpers import check_possession, distance
-from team_control.network.ssl_sockets import grSimSender
+from team_control.network.ssl_sockets import GrSimSender
 from team_control.sim.ball_idle_spawner import BallIdleSpawner
 from team_control.sim.send_ball_grsim import send_ball_to_grsim
 from team_control.world.model import WorldModel
@@ -100,7 +100,7 @@ def passing_process(wm: WorldModel):
     CMD_LISTEN_PORT = 20011
     TIME_LIMIT = 120
 
-    sender = grSimSender(ip=SIM_IP, port=CMD_LISTEN_PORT, is_yellow=True)
+    sender = GrSimSender(ip=SIM_IP, port=CMD_LISTEN_PORT, is_yellow=True)
 
     # Create two autonomous robots with PassingDemo role
     robot0 = Robot(robot_id=0, is_yellow=True, role=Passer())

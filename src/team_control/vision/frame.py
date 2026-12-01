@@ -1,11 +1,11 @@
 from team_control.vision.balls import Ball
 from team_control.vision.robots import Team
 
-debug = False
+DEBUG = False
 
 
 def debug_print(*args, **kwargs):
-    if debug:
+    if DEBUG:
         print(*args, **kwargs)
 
 
@@ -44,7 +44,8 @@ class Frame:
         self.robots_blue: Team = robots_blue
 
     def __repr__(self) -> str:
-        return f"{self.is_completed=}, {self.frame_number=},\n {self.balls=}, {self.robots_yellow=}\n {self.robots_blue=}"
+        return f"{self.is_completed=}, {self.frame_number=},\n \
+         {self.balls=}, {self.robots_yellow=}\n {self.robots_blue=}"
 
     @classmethod
     def from_proto(cls, frame_data, max_cameras: int):

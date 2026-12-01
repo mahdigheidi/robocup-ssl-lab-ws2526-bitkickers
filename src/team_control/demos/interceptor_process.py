@@ -22,7 +22,7 @@ from team_control.motion.obstacles.helpers import (
     point_in_defense_area,
 )
 from team_control.network.robot_command import RobotCommand
-from team_control.network.ssl_sockets import grSimSender
+from team_control.network.ssl_sockets import GrSimSender
 from team_control.sim.spawn_robot import send_robot_to_grsim
 
 SAFE_DISTANCE = 600.0
@@ -108,7 +108,7 @@ def interceptor_process(wm):
     Args:
         wm: World model interface providing vision frames.
     """
-    sender = grSimSender("127.0.0.1", 20011, is_yellow=False)
+    sender = GrSimSender("127.0.0.1", 20011, is_yellow=False)
     world_state = WorldState()
     movement = RobotMovement()
 

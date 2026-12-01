@@ -8,7 +8,7 @@ class Robot:
     Represents an individual robot detected on the field. from (network.proto2.detection)
     (all has been rounded to 4dp)
     Attributes:
-        isYellow (bool): Whether the robot belongs to the yellow team.
+        is_yellow (bool): Whether the robot belongs to the yellow team.
         id (int): The robot's unique ID (0–15).
         c (float): Confidence level of the detection.
         x (float): X position in world coordinates.
@@ -19,8 +19,8 @@ class Robot:
         h (float): height of robot.
     """
 
-    def __init__(self, robot_data, isYellow: bool) -> object:
-        self.isYellow: bool = isYellow
+    def __init__(self, robot_data, is_yellow: bool) -> object:
+        self.is_yellow: bool = is_yellow
         self.id: int = robot_data.robot_id
         self.confidence: float = robot_data.confidence.__round__(4)
         self.x: float = robot_data.x.__round__(4)
@@ -41,11 +41,10 @@ class Robot:
         return np.array([self.x, self.y, self.o], dtype=np.float32)
 
     def __repr__(self):
-        color = "Yellow" if self.isYellow else "Blue"
+        color = "Yellow" if self.is_yellow else "Blue"
         return (
             f"Team: {color}, Robot ID: {self.id}, Confidence: {self.confidence:.2f}\n"
             f"Position: {self.position} | Pixel: ({self.px}, {self.py})\n"
-            f"Obstacle: {self.obstacle}"
         )
 
 
@@ -54,7 +53,7 @@ class Team:
     Represents a team of robots (yellow or blue) using a fixed-size array of robot instances.
 
     Attributes:
-        isYellow (bool): Indicates if this team is yellow.
+        is_yellow (bool): Indicates if this team is yellow.
     """
 
     def __init__(self, team_robots: list, team_is_yellow: bool):
@@ -66,7 +65,7 @@ class Team:
             team_is_yellow (bool): True if the team is yellow.
         """
         self._robots: np.ndarray = np.zeros(16, dtype=object)
-        self.isYellow: bool = team_is_yellow
+        self.is_yellow: bool = team_is_yellow
         self.robots = team_robots  # sets and updates the value
 
     @property
@@ -80,14 +79,14 @@ class Team:
     @robots.setter
     def robots(self, team_robots):
         """Populates internal robot array from raw protobuf robot data."""
-        robots = [Robot(data, self.isYellow) for data in team_robots]
+        robots = [Robot(data, self.is_yellow) for data in team_robots]
         for r in robots:
             robot_id = int(r.id)
             if 0 <= robot_id < 16:
                 # stores this to the numpy array with index = robot id
                 self._robots[robot_id] = r
             else:
-                raise ValueError(f"Invalid robot ID: {robot_id} (must be 0–15)")
+                raise ValueError(f"Invalid robot ID: {robot_id} (must be between 0 and 15)")
 
     @property
     def num_robots(self) -> int:  # does the count of robots , used by len(Team)
@@ -101,9 +100,9 @@ class Team:
     def merge(self, other_team: "Team"):
         if not isinstance(other_team, Team):
             raise TypeError("Need type : Team, received : ", type(other_team))
-        if self.isYellow != other_team.isYellow:
+        if self.is_yellow != other_team.is_yellow:
             raise ValueError(
-                f"Cannot merge teams of different colors: {self.isYellow=}, {other_team.isYellow=}"
+                f"Cannot merge teams of different colors: {self.is_yellow=}, {other_team.is_yellow=}"
             )
 
         for new_robot in other_team:
@@ -132,10 +131,10 @@ class Team:
     def __getitem__(self, key: int) -> Robot:  # allows Team[robot_id]
         if 0 <= key < 16:
             return self._robots[key]
-        raise IndexError("Robot ID out of valid range (0–15)")
+        raise IndexError("Robot ID out of valid range [0, 15]")
 
     def __repr__(self):
-        return f"{self.isYellow=} : {self.num_robots=} \n {self.active=}"
+        return f"{self.is_yellow=} : {self.num_robots=} \n {self.active=}"
 
     def get_robot(self, robot_id: int) -> Optional[Robot]:
         if 0 <= robot_id < 16:

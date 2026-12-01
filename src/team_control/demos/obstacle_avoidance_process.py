@@ -13,7 +13,7 @@ from team_control.motion.movement import RobotMovement
 from team_control.motion.obstacle_pre_processor import preprocess_best_path
 from team_control.motion.obstacles.helpers import check_stop_conditions, distance
 from team_control.network.robot_command import RobotCommand
-from team_control.network.ssl_sockets import grSimSender
+from team_control.network.ssl_sockets import GrSimSender
 from team_control.sim.send_ball_grsim import send_ball_to_grsim
 from team_control.sim.spawn_robot import (
     remove_robots_not_in_scenario,
@@ -23,6 +23,12 @@ from team_control.sim.spawn_robot import (
 TIME_STEP = 0.05  # seconds
 X_CELL_SIZE = 100  # mm
 Y_CELL_SIZE = 100  # mm
+# grSim connection setup
+SIM_IP = "127.0.0.1"
+CMD_LISTEN_PORT = 20011
+IS_YELLOW = True
+ROBOT_ID = 0
+TIME_LIMIT = 30  # seconds
 
 
 def obstacle_avoidance_process(wm):
@@ -35,21 +41,14 @@ def obstacle_avoidance_process(wm):
     )
     main_agent, static_robots, dynamic_robots = scenario_module.get_scenario()
 
-    # grSim connection setup
-    SIM_IP = "127.0.0.1"
-    CMD_LISTEN_PORT = 20011
-    IS_YELLOW = True
-    ROBOT_ID = 0
-
-    sender_yellow = grSimSender(ip=SIM_IP, port=CMD_LISTEN_PORT, is_yellow=True)
-    sender_blue = grSimSender(ip=SIM_IP, port=CMD_LISTEN_PORT, is_yellow=False)
+    sender_yellow = GrSimSender(ip=SIM_IP, port=CMD_LISTEN_PORT, is_yellow=True)
+    sender_blue = GrSimSender(ip=SIM_IP, port=CMD_LISTEN_PORT, is_yellow=False)
 
     version = 0
 
     # Pre-processing
 
     start_time = time.time()
-    TIME_LIMIT = 30  # seconds
 
     # initialiaze the positions of static and dynamic robots
     static_robots_pos = [static_rob["start"] for static_rob in static_robots.values()]
@@ -91,13 +90,13 @@ def obstacle_avoidance_process(wm):
         if version < wm.get_version():
             version = wm.get_version()
             try:
-                robot_obj = wm.get_yellow_robots(isYellow=IS_YELLOW, robot_id=ROBOT_ID)
+                robot_obj = wm.get_yellow_robots(is_yellow=IS_YELLOW, robot_id=ROBOT_ID)
                 robot_pos = robot_obj.position  # (x, y, orientation)
                 # initialize dynamic robots positions
                 dynamic_robots_pos = []
                 for dyn_robot_id in dynamic_robots:
                     dyn_robot_obj[dyn_robot_id] = wm.get_yellow_robots(
-                        isYellow=False, robot_id=dyn_robot_id
+                        is_yellow=False, robot_id=dyn_robot_id
                     )
                     dyn_robot_cur_pos[dyn_robot_id] = dyn_robot_obj[dyn_robot_id].position
                     dynamic_robots_pos.append(dyn_robot_cur_pos[dyn_robot_id][:2])

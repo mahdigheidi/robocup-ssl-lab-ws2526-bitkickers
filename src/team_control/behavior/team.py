@@ -15,7 +15,7 @@ from team_control.behavior.roles.defender import Defender
 from team_control.behavior.roles.goalie import Goalkeeper
 from team_control.behavior.roles.midfielder import Midfielder
 from team_control.behavior.roles.striker import Striker
-from team_control.network.ssl_sockets import grSimSender
+from team_control.network.ssl_sockets import GrSimSender
 from team_control.sim.ball_spawner import BallSpawner
 from team_control.sim.send_ball_grsim import send_ball_to_grsim
 from team_control.world.model import WorldModel
@@ -80,12 +80,12 @@ def team_control_process(wm: WorldModel):
     goal_count_blue = 0
     goal_count_yellow = 0
 
-    sender = grSimSender(
+    sender = GrSimSender(
         ip=SIM_IP,
         port=CMD_LISTEN_PORT,
         is_yellow=True,
     )
-    blue_sender = grSimSender(
+    blue_sender = GrSimSender(
         ip=SIM_IP,
         port=CMD_LISTEN_PORT,
         is_yellow=False,

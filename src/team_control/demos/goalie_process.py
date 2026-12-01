@@ -13,7 +13,7 @@ import time
 
 from team_control.motion.movement import RobotMovement
 from team_control.network.robot_command import RobotCommand
-from team_control.network.ssl_sockets import grSimSender
+from team_control.network.ssl_sockets import GrSimSender
 from team_control.sim.ball_spawner import BallSpawner
 
 # --------------------------
@@ -32,7 +32,7 @@ def goalie_process(wm) -> None:
     ROBOT_ID = 0
 
     # Initialize grSim command sender
-    sender = grSimSender(ip=SIM_IP, port=CMD_LISTEN_PORT, is_yellow=IS_YELLOW)
+    sender = GrSimSender(ip=SIM_IP, port=CMD_LISTEN_PORT, is_yellow=IS_YELLOW)
 
     # Track world model
     version = 0
@@ -60,7 +60,7 @@ def goalie_process(wm) -> None:
             t = time.time()
             version = wm.get_version()
             try:
-                robot_obj = wm.get_yellow_robots(isYellow=IS_YELLOW, robot_id=ROBOT_ID)
+                robot_obj = wm.get_yellow_robots(is_yellow=IS_YELLOW, robot_id=ROBOT_ID)
                 robot_pos = robot_obj.position
                 prev_ball_pos = ball_pos
                 ball_pos = wm.get_latest_frame().ball.position

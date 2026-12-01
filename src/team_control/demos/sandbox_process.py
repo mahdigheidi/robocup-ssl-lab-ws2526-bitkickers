@@ -15,7 +15,7 @@ import socket
 from team_control.motion.movement import RobotMovement
 from team_control.network.proto2 import grSim_Packet_pb2, grSim_Replacement_pb2
 from team_control.network.robot_command import RobotCommand
-from team_control.network.ssl_sockets import grSimSender
+from team_control.network.ssl_sockets import GrSimSender
 
 
 def set_robot_position(is_yellow, robot_id, x, y, direction=0.0, address="127.0.0.1", port=20011):
@@ -79,7 +79,7 @@ def sandbox_process(wm) -> None:
     ROBOT_ID = 0  # change this if you want another robot to move
 
     # Initialize grSim command sender
-    sender = grSimSender(ip=SIM_IP, port=CMD_LISTEN_PORT, is_yellow=IS_YELLOW)
+    sender = GrSimSender(ip=SIM_IP, port=CMD_LISTEN_PORT, is_yellow=IS_YELLOW)
 
     version = 0  # Track vision/world model version
     robot_pos = 0, 0, 0
@@ -92,7 +92,7 @@ def sandbox_process(wm) -> None:
         if version < wm.get_version():
             version = wm.get_version()
             try:
-                robot_obj = wm.get_yellow_robots(isYellow=IS_YELLOW, robot_id=ROBOT_ID)
+                robot_obj = wm.get_yellow_robots(is_yellow=IS_YELLOW, robot_id=ROBOT_ID)
                 robot_pos = robot_obj.position
                 ball_pos = wm.get_latest_frame().ball.position
             except Exception:

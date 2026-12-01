@@ -9,7 +9,7 @@ from team_control.behavior.phases.ball_handling import is_path_blocked
 from team_control.motion.movement import time_to_reach
 from team_control.motion.obstacles.helpers import avoid_collision_robust, is_safe_from_robots
 from team_control.network.robot_command import RobotCommand
-from team_control.network.ssl_sockets import grSimSender
+from team_control.network.ssl_sockets import GrSimSender
 from team_control.sim.ball_idle_spawner import BallIdleSpawner
 from team_control.utils.state_machine import State, StateMachine
 
@@ -194,7 +194,7 @@ class GoaliePositioningState(State[RobotContext]):
         return None
 
     def execute(self, context, **kwargs):
-        sender: grSimSender = kwargs["sender"]
+        sender: GrSimSender = kwargs["sender"]
         movement = kwargs["movement"]
         spawner: BallIdleSpawner = kwargs["spawner"]
 
@@ -285,7 +285,7 @@ class BlockPassingLaneState(State[RobotContext]):
         return None
 
     def execute(self, context: RobotContext, **kwargs):
-        sender: grSimSender = kwargs["sender"]
+        sender: GrSimSender = kwargs["sender"]
         movement = kwargs["movement"]
 
         rx, ry, rtheta = context.my_state.position
@@ -356,7 +356,7 @@ class InterceptFastBallState(State[RobotContext]):
         return None
 
     def execute(self, context: RobotContext, **kwargs):
-        sender: grSimSender = kwargs["sender"]
+        sender: GrSimSender = kwargs["sender"]
         movement = kwargs["movement"]
 
         rx, ry, rtheta = context.my_state.position
@@ -446,7 +446,7 @@ class KickToGoalState(State[RobotContext]):
         return None
 
     def execute(self, context: RobotContext, **kwargs):
-        sender: grSimSender = kwargs["sender"]
+        sender: GrSimSender = kwargs["sender"]
         movement = kwargs["movement"]
         spawner: BallIdleSpawner = kwargs["spawner"]
 
@@ -545,7 +545,7 @@ class BlockingState(State[RobotContext]):
         return None
 
     def execute(self, context: RobotContext, **kwargs):
-        sender: grSimSender = kwargs["sender"]
+        sender: GrSimSender = kwargs["sender"]
         movement = kwargs["movement"]
         spawner: BallIdleSpawner = kwargs["spawner"]
 

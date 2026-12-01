@@ -50,16 +50,16 @@ class WorldModel:
         update_interval: int = 5,
         history: int = 60,
         use_sim: bool = True,
-        us_yellow=True,
-        us_positive=True,
+        is_yellow=True,
+        is_positive=True,
     ):
         mgr = Manager()
-        self._us_yellow = us_yellow
-        self._us_positive = us_positive
+        self._is_yellow = is_yellow
+        self._is_positive = is_positive
         self.count = 0
         self.update_interval: int = update_interval
         self.use_sim: bool = use_sim
-        self.frame_list: FrameList[Frame] = FrameList(history=history)
+        self.frame_list: FrameList = FrameList(history=history)
         self.geometry: GeometryData = None
         self.field: FieldSize = None
         self._version = mgr.Value("i", 0)  # int counter
@@ -121,10 +121,10 @@ class WorldModel:
         """Update current game state."""
         self._state = new_state
 
-    def update_team(self, us_yellow: bool, us_positive: bool):
+    def update_team(self, is_yellow: bool, is_positive: bool):
         """Update team assignment and coordinate polarity."""
-        self._us_yellow = us_yellow
-        self._us_positive = us_positive
+        self._is_yellow = is_yellow
+        self._is_positive = is_positive
 
     def update_ball_left_field_location(self, location):
         """Store the last ball-left-field location."""
@@ -136,28 +136,28 @@ class WorldModel:
     def get_current_state(self):
         return self._state
 
-    def us_yellow(self):
-        return self._us_yellow
+    def is_yellow(self):
+        return self._is_yellow
 
     def us_positive(self):
-        return self._us_positive
+        return self._is_positive
 
     # ------ Robot Queries ------
-    def get_all_in_team(self, isYellow: bool, exclude: list[int] = None):
+    def get_all_in_team(self, is_yellow: bool, exclude: list[int] = None):
         """Return all robots in a team, optionally excluding specific IDs."""
         frame = self.frame_list.latest
-        team = frame.robots_yellow if isYellow else frame.robots_blue
+        team = frame.robots_yellow if is_yellow else frame.robots_blue
         if exclude:
             return {k: v for k, v in team.items() if k not in exclude}
         return team
 
-    def get_yellow_robots(self, isYellow, robot_id=None):
+    def get_yellow_robots(self, is_yellow, robot_id=None):
         """Return yellow or blue robots, optionally a specific robot by ID."""
-        if isYellow is True:
+        if is_yellow is True:
             if isinstance(robot_id, int):
                 return self.frame_list.latest.robots_yellow[robot_id]
             return self.frame_list.latest.robots_yellow
-        elif isYellow is False:
+        elif is_yellow is False:
             if isinstance(robot_id, int):
                 return self.frame_list.latest.robots_blue[robot_id]
             return self.frame_list.latest.robots_blue
@@ -166,7 +166,7 @@ class WorldModel:
         """Return our team robots based on `us_yellow` setting."""
         frame = self.frame_list.latest
         # use is_yellow value as us_yellow if us== True, otherwise, the opposite i.e. not(us_yellow)
-        is_yellow = self._us_yellow if us else not (self._us_yellow)
+        is_yellow = self._is_yellow if us else not self._is_yellow
         # get list of robots base on team color
         robots = frame.robots_yellow if is_yellow else frame.robots_blue
         # returns a robot if a valid id is given, otherwise, returns list of robot

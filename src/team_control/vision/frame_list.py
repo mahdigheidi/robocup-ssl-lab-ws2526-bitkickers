@@ -27,7 +27,6 @@ class FrameList:
     def append(self, frame: Frame):
         if frame.frame_number in self._frame_lookup:
             raise LookupError(f"{frame.frame_number} exist")
-            self.update(frame)
         # If full, remove oldest from both deque and dict
         if len(self._frames) == self.history:
             old_frame = self._frames.popleft()

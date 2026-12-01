@@ -42,3 +42,18 @@ select = [
 ignore = [
     "E501",    # line length: left to the formatter
 ]
+
+
+# ---------------------------------------------------------------------------
+# Pylint (e.g. the VS Code Pylint extension)
+# ---------------------------------------------------------------------------
+[tool.pylint.main]
+# Generated protobuf code: never lint it (also when an editor passes the file directly)
+ignore-paths = ['.*[/\\]proto2[/\\].*', '.*demos[/\\].*']
+ignore-patterns = ['.*_pb2\.py$']
+
+[tool.pylint.typecheck]
+# Members created at runtime, invisible to pylint's inference:
+#  - protobuf message classes (built by protoc's descriptor builder)
+#  - classes registered on the multiprocessing manager (WorldModelManager.register)
+generated-members = ['.*_pb2\..*', 'WorldModel']

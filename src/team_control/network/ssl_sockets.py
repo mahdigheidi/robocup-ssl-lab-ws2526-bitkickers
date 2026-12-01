@@ -8,7 +8,7 @@ Classes:
     VisionTracker   - SSL-Vision tracked data receiver.
     GameControl     - Referee/GameController receiver.
     grSimVision     - Vision receiver for grSim simulator output.
-    grSimSender     - UDP sender for grSim robot control.
+    GrSimSender     - UDP sender for grSim robot control.
 
 Author:
     Emma — 2025
@@ -105,7 +105,7 @@ class GameControl(Multicast):
         return data
 
 
-class grSimVision(Vision):
+class GrSimVision(Vision):
     """
     Vision receiver for the grSim simulator.
 
@@ -119,7 +119,7 @@ class grSimVision(Vision):
 # ===============================
 # GRSIM COMMAND SENDER
 # ===============================
-class grSimSender(Sender):
+class GrSimSender(Sender):
     """
     UDP sender for grSim robot commands.
 
@@ -136,7 +136,7 @@ class grSimSender(Sender):
             is_yellow (bool): Whether this sender controls the yellow team.
         """
         self.is_yellow = is_yellow
-        self.GSC = GrSimRobotCommands(isYellow=is_yellow)
+        self.gsc = GrSimRobotCommands(is_yellow=is_yellow)
         super().__init__(ip=ip, port=port)
 
     def new_raw_command(self, robot_id, vx=0.0, vy=0.0, w=0.0, k=0, d=0, use_team_color=True):
@@ -146,7 +146,7 @@ class grSimSender(Sender):
         Returns:
             grSim_Commands_pb2.grSim_Commands: command packet.
         """
-        return self.GSC.new_command(
+        return self.gsc.new_command(
             robot_id=robot_id, vx=vx, vy=vy, w=w, k=k, d=d, use_team_color=use_team_color
         )
 
@@ -159,7 +159,7 @@ class grSimSender(Sender):
         """
         if not isinstance(msg, bytes):
             try:
-                msg = self.GSC.encode(msg)
+                msg = self.gsc.encode(msg)
             except Exception as e:
                 raise ValueError(f"Error encoding grSim message: {e}") from e
         self.sock.sendto(msg, self.destination)
@@ -172,6 +172,6 @@ class grSimSender(Sender):
             robot_command (RobotCommand): The robot command object.
             us (bool): Whether this is for our team (True) or the opponent.
         """
-        packet = self.GSC.convert(robot_command=robot_command, use_team_color=use_team_color)
-        encoded_msg = self.GSC.encode(packet)
+        packet = self.gsc.convert(robot_command=robot_command, use_team_color=use_team_color)
+        encoded_msg = self.gsc.encode(packet)
         self.send(encoded_msg)

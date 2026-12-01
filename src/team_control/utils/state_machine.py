@@ -151,7 +151,7 @@ class StateMachine(Generic[TContext]):
             state_type: State type to transition to
             context: Context object for on_exit/on_enter callbacks
         """
-        if state_type in self._states and type(self._current_state) is not state_type:
+        if state_type in self._states and not isinstance(self._current_state, state_type):
             self._current_state.on_exit(context)
             old_state_name = type(self._current_state).__name__
             self._current_state = self._states[state_type]

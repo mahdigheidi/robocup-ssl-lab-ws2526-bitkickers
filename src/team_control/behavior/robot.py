@@ -10,7 +10,7 @@ from team_control.behavior.context import RobotContext, WorldState
 from team_control.behavior.role import Role
 from team_control.behavior.roles.goalie import Goalkeeper
 from team_control.motion.movement import RobotMovement
-from team_control.network.ssl_sockets import grSimSender
+from team_control.network.ssl_sockets import GrSimSender
 from team_control.sim.spawn_robot import send_robot_to_grsim
 from team_control.utils.state_machine import StateMachine
 
@@ -92,7 +92,7 @@ class Robot(Generic[R]):
     def execute_behavior(
         self,
         world_state: WorldState,
-        sender: grSimSender,
+        sender: GrSimSender,
         **kwargs,
     ):
         """

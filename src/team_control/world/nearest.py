@@ -49,7 +49,8 @@ class Nearest:
                 nearest_robot = robot
 
                 logging.info(
-                    f"Nearest Robot: Team is Yellow {nearest_robot.isYellow} ID : {nearest_robot.id} @ {nearest_robot.x, nearest_robot.y} with minimum distance {min_distance}"
+                    f"Nearest Robot: Team is Yellow {nearest_robot.is_yellow} \
+                    ID : {nearest_robot.id} @ {nearest_robot.x, nearest_robot.y} with minimum distance {min_distance}"
                 )
         return nearest_robot
 
@@ -77,19 +78,19 @@ class Nearest:
         return ordered_robots
 
 
-if __name__ == "__main__":
-    from team_control.network.ssl_sockets import Vision
-    from team_control.world.model import WorldModel
+# if __name__ == "__main__":
+#     from team_control.network.ssl_sockets import Vision
+#     from team_control.world.model import WorldModel
 
-    world_model: WorldModel = WorldModel(isYellow=True, isPositive=True)
-    recv = Vision(world_model)
-    updated = False
-    while True:
-        updated = recv.listen()
-        if world_model.is_detection_updated is True:
-            ball_pos = world_model.get_ball()
-            our_robots = world_model.get_our_robot(robot_id=None, format=Robot.SELF)
-            enemy_robots = world_model.get_enemy_robot(robot_id=None, format=Robot.SELF)
-            list_robot = our_robots + enemy_robots
-            sorted = Nearest.robot_ordered(ball_pos, list_robot)
-            print(f"Nearest Robots {sorted}")
+#     world_model: WorldModel = WorldModel(is_yellow=True, is_positive=True)
+#     recv = Vision(world_model)
+#     updated = False
+#     while True:
+#         updated = recv.listen()
+#         if world_model.is_detection_updated is True:
+#             ball_pos = world_model.get_ball()
+#             our_robots = world_model.get_our_robot(robot_id=None, format=Robot.SELF)
+#             enemy_robots = world_model.get_enemy_robot(robot_id=None, format=Robot.SELF)
+#             list_robot = our_robots + enemy_robots
+#             sorted = Nearest.robot_ordered(ball_pos, list_robot)
+#             print(f"Nearest Robots {sorted}")

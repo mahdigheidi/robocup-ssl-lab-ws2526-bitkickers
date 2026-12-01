@@ -8,7 +8,7 @@ import numpy as np
 from team_control.behavior.context import POSSESSION_THRESHOLD, EntityState, RobotContext
 from team_control.motion.obstacles.helpers import avoid_collision_robust, distance
 from team_control.network.robot_command import RobotCommand
-from team_control.network.ssl_sockets import grSimSender
+from team_control.network.ssl_sockets import GrSimSender
 from team_control.sim.ball_idle_spawner import BallIdleSpawner
 from team_control.utils.state_machine import State, StateMachine
 
@@ -80,7 +80,7 @@ class ChasingBallState(State[RobotContext]):
         return None
 
     def execute(self, context: RobotContext, **kwargs: Any) -> None:
-        sender: grSimSender = kwargs["sender"]
+        sender: GrSimSender = kwargs["sender"]
         movement = kwargs["movement"]
 
         target_x, target_y = context.ball.position[:2]
@@ -135,7 +135,7 @@ class ApproachingBallState(State[RobotContext]):
         return None
 
     def execute(self, context: RobotContext, **kwargs: Any) -> None:
-        sender: grSimSender = kwargs["sender"]
+        sender: GrSimSender = kwargs["sender"]
         movement = kwargs["movement"]
 
         target_x, target_y = context.ball.position[:2]
@@ -269,7 +269,7 @@ class AligningWithTargetState(State[RobotContext]):
         return None
 
     def execute(self, context: RobotContext, **kwargs: Any) -> None:
-        sender: grSimSender = kwargs["sender"]
+        sender: GrSimSender = kwargs["sender"]
         movement = kwargs["movement"]
         spawner: BallIdleSpawner = kwargs["spawner"]
 
@@ -334,7 +334,7 @@ class KickingState(State[RobotContext]):
         return None
 
     def execute(self, context: RobotContext, **kwargs: Any) -> None:
-        sender: grSimSender = kwargs["sender"]
+        sender: GrSimSender = kwargs["sender"]
 
         target = select_passing_target(context)
         if target is not None:
@@ -598,7 +598,7 @@ class PositioningState(State[RobotContext]):
         return None
 
     def execute(self, context: RobotContext, **kwargs: Any) -> None:
-        sender: grSimSender = kwargs["sender"]
+        sender: GrSimSender = kwargs["sender"]
         movement = kwargs["movement"]
         spawner: BallIdleSpawner = kwargs["spawner"]
 
@@ -748,7 +748,7 @@ class InterceptingState(State[RobotContext]):
         return None
 
     def execute(self, context: RobotContext, **kwargs: Any) -> None:
-        sender: grSimSender = kwargs["sender"]
+        sender: GrSimSender = kwargs["sender"]
         movement = kwargs["movement"]
 
         interception_point = calculate_interception_point(
@@ -949,7 +949,7 @@ class AligningWithGoalState(State[RobotContext]):
         return None
 
     def execute(self, context: RobotContext, **kwargs: Any) -> None:
-        sender: grSimSender = kwargs["sender"]
+        sender: GrSimSender = kwargs["sender"]
         movement = kwargs["movement"]
         spawner: BallIdleSpawner = kwargs["spawner"]
 
@@ -990,7 +990,7 @@ class ShootingState(State[RobotContext]):
         return None
 
     def execute(self, context: RobotContext, **kwargs: Any) -> None:
-        sender: grSimSender = kwargs["sender"]
+        sender: GrSimSender = kwargs["sender"]
 
         sender.send_command(
             RobotCommand(
@@ -1015,7 +1015,7 @@ class ChasingBallForShotState(State[RobotContext]):
         return None
 
     def execute(self, context: RobotContext, **kwargs: Any) -> None:
-        sender: grSimSender = kwargs["sender"]
+        sender: GrSimSender = kwargs["sender"]
         movement = kwargs["movement"]
 
         target_x, target_y = context.ball.position[:2]
@@ -1071,7 +1071,7 @@ class ApproachingBallForShotState(State[RobotContext]):
         return None
 
     def execute(self, context: RobotContext, **kwargs: Any) -> None:
-        sender: grSimSender = kwargs["sender"]
+        sender: GrSimSender = kwargs["sender"]
         movement = kwargs["movement"]
 
         target_x, target_y = context.ball.position[:2]
