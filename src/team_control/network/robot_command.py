@@ -70,7 +70,7 @@ class RobotCommand:
         Returns:
             str: String representation of the RobotCommand.
         """
-        return f"{self.robot_id} {self.vx} {self.vy} {self.w} {self.kick} {self.dribble} {self.time_set}"
+        return f"Robot_id: {self.robot_id}, Vx: {self.vx}, Vy: {self.vy}, w: {self.w}, kick: {self.kick}, dribble: {self.dribble}, time: {self.time_set}"
 
     def __repr__(self) -> str:
         """

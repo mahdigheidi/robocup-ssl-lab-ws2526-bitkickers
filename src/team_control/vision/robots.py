@@ -134,7 +134,10 @@ class Team:
         raise IndexError("Robot ID out of valid range [0, 15]")
 
     def __repr__(self):
-        return f"{self.is_yellow=} : {self.num_robots=} \n {self.active=}"
+        ans = f"Is yellow: {self.is_yellow=}, Team Size: {self.num_robots=},  Is active: {self.active=}\n"
+        for robo_id in self.active:
+            ans += f"Robot ID: {self.robots[robo_id]}"
+        return ans
 
     def get_robot(self, robot_id: int) -> Optional[Robot]:
         if 0 <= robot_id < 16:

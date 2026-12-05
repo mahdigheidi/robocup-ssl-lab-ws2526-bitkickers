@@ -45,7 +45,7 @@ class Frame:
 
     def __repr__(self) -> str:
         return f"{self.is_completed=}, {self.frame_number=},\n \
-         {self.balls=}, {self.robots_yellow=}\n {self.robots_blue=}"
+         {self.ball=}, {self.robots_yellow=}\n {self.robots_blue=}"
 
     @classmethod
     def from_proto(cls, frame_data, max_cameras: int):

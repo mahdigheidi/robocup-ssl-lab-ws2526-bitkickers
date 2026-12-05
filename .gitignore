@@ -174,3 +174,5 @@ cython_debug/
 share/
 
 uv.lock
+
+learning_data/

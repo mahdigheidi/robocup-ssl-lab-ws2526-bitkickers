@@ -6,6 +6,7 @@ from enum import Enum, auto
 import numpy as np
 
 from team_control.behavior.context import RobotContext, RoleArea, teammate_can_chase_ball
+from team_control.behavior.robot import Robot
 from team_control.behavior.phases import (
     ChasingBallStateMachine,
     KickToGoalStateMachine,
@@ -34,7 +35,7 @@ ROLE_AREA = STRIKER_AREA
 logger = logging.getLogger(__name__)
 
 
-def log_phase(robot, phase, reason: str):
+def log_phase(robot: Robot, phase, reason: str):
     logger.info(
         f"[R{robot.robot_id} | {'Y' if robot.is_yellow else 'B'} | STRIKER] "
         f"→ {phase.name} | {reason}"
@@ -97,7 +98,7 @@ class Striker(Role):
 
     # Phase Update Logic
 
-    def update_phase(self, robot, context: RobotContext):
+    def update_phase(self, robot: Robot, context: RobotContext):
 
         bx, by = context.ball.position[:2]
         ball_legal = STRIKER_AREA.is_point_legal(context, bx, by)

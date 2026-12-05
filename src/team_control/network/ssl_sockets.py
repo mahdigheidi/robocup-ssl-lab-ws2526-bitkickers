@@ -24,6 +24,7 @@ from team_control.network.proto2 import (
 )
 from team_control.network.receiver import Multicast
 from team_control.network.sender import Sender
+from team_control.network.robot_command import RobotCommand
 
 
 # ===============================
@@ -164,7 +165,7 @@ class GrSimSender(Sender):
                 raise ValueError(f"Error encoding grSim message: {e}") from e
         self.sock.sendto(msg, self.destination)
 
-    def send_command(self, robot_command, use_team_color=True) -> None:
+    def send_command(self, robot_command: RobotCommand, use_team_color=True, file_writer=None, frame_number:int=-1) -> None:
         """
         Convert a RobotCommand object into a grSim command and send it.
 
@@ -172,6 +173,8 @@ class GrSimSender(Sender):
             robot_command (RobotCommand): The robot command object.
             us (bool): Whether this is for our team (True) or the opponent.
         """
+        if file_writer:
+            print(robot_command, self.is_yellow, frame_number, file=file_writer)
         packet = self.gsc.convert(robot_command=robot_command, use_team_color=use_team_color)
         encoded_msg = self.gsc.encode(packet)
         self.send(encoded_msg)

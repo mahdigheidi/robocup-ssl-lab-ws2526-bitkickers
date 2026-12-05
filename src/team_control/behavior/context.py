@@ -234,6 +234,7 @@ class WorldState:
         self._prev_ball_pos: np.ndarray | None = None
         self._prev_robot_positions: dict[tuple[bool, int], np.ndarray] = {}
         self._prev_timestamp: float | None = None
+        self.frame_number: int = -1
 
     def update(self, wm: WorldModel, timestamp: float) -> None:
         """Update world state from world model.
@@ -283,6 +284,7 @@ class WorldState:
         # Store for next frame
         self._prev_ball_pos = ball_pos.copy()
         self._prev_timestamp = timestamp
+        self.frame_number = wm.get_latest_frame().frame_number
 
     def get_robot_context(self, robot_id: int, is_yellow: bool) -> RobotContext:
         """Build RobotContext for a specific robot.

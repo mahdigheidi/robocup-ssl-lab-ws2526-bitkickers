@@ -161,8 +161,10 @@ def team_control_process(wm: WorldModel):
     world_state = WorldState()
     version = 0
     time.sleep(2)
+    new_frame = False
 
     # MAIN LOOP
+    frame_writer = open('learning_data/frame.txt', 'w+', encoding='utf-8')
 
     while True:
         if version < wm.get_version():
@@ -170,6 +172,10 @@ def team_control_process(wm: WorldModel):
             now = time.time()
 
             world_state.update(wm, now)
+            new_frame = True
+            latest_frame = wm.get_latest_frame()
+            print(latest_frame, file=frame_writer)
+
 
             for rid, robo in robots.items():
                 try:
@@ -192,13 +198,16 @@ def team_control_process(wm: WorldModel):
                 world_state=world_state,
                 sender=sender,
                 spawner=spawner,
+                new_frame=new_frame
             )
         for robo in blue_robots.values():
             robo.execute_behavior(
                 world_state=world_state,
                 sender=blue_sender,
                 spawner=spawner,
+                new_frame=new_frame
             )
+        new_frame = False
 
         # ------------   CHECK FOR GOAL (DO NOT CHANGE)  ------------
         ball_pos = world_state.ball.position
