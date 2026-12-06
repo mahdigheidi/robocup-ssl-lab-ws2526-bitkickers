@@ -133,8 +133,9 @@ class RoleArea:
     def is_point_legal(
         self, context: RobotContext, x: float, y: float, is_goalie: bool = False
     ) -> bool:
-        from team_control.motion.obstacles.helpers import ROBOT_RADIUS, defense_area_polygon_for_team
-
+        from team_control.motion.obstacles.helpers import (
+            defense_area_polygon_for_team,
+        )
 
         area = self.for_team(context.is_yellow)
 
@@ -167,7 +168,10 @@ class RoleArea:
         Projects (x, y) into the nearest legal point inside the role area and within field.
         """
 
-        from team_control.motion.obstacles.helpers import ROBOT_RADIUS, defense_area_polygon_for_team
+        from team_control.motion.obstacles.helpers import (
+            ROBOT_RADIUS,
+            defense_area_polygon_for_team,
+        )
 
         area = self.for_team(context.is_yellow)
 
@@ -269,7 +273,10 @@ class WorldState:
 
                     # Compute velocity
                     if robot_key in self._prev_robot_positions and dt > 0:
-                        robot_vel = (robot_pos - self._prev_robot_positions[robot_key]) / dt
+                        delta = robot_pos - self._prev_robot_positions[robot_key]
+                        # orientation wraps at +-pi: take the short way round
+                        delta[2] = (delta[2] + np.pi) % (2 * np.pi) - np.pi
+                        robot_vel = delta / dt
                     else:
                         robot_vel = np.zeros(3, dtype=np.float32)
 
@@ -336,6 +343,11 @@ class WorldState:
     def ball(self) -> EntityState:
         """Get current ball state."""
         return self._ball
+
+    @property
+    def robots(self) -> dict[tuple[bool, int], EntityState]:
+        """All visible robots, keyed by (is_yellow, robot_id)."""
+        return dict(self._robots)
 
     def get_robot_state(self, robot_id: int, is_yellow: bool) -> EntityState | None:
         """Get state of a specific robot, or None if not visible."""

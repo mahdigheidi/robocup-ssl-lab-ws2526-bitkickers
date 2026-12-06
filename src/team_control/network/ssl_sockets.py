@@ -16,6 +16,8 @@ Author:
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from team_control.network.grsim_commands import GrSimRobotCommands
 from team_control.network.proto2 import (
     ssl_gc_referee_message_pb2,
@@ -23,8 +25,11 @@ from team_control.network.proto2 import (
     ssl_vision_wrapper_pb2,
 )
 from team_control.network.receiver import Multicast
-from team_control.network.sender import Sender
 from team_control.network.robot_command import RobotCommand
+from team_control.network.sender import Sender
+
+if TYPE_CHECKING:
+    from team_control.data.recorder import DatasetRecorder
 
 
 # ===============================
@@ -138,6 +143,8 @@ class GrSimSender(Sender):
         """
         self.is_yellow = is_yellow
         self.gsc = GrSimRobotCommands(is_yellow=is_yellow)
+        # Set to a DatasetRecorder to record every command sent (see team_control.data)
+        self.recorder: DatasetRecorder | None = None
         super().__init__(ip=ip, port=port)
 
     def new_raw_command(self, robot_id, vx=0.0, vy=0.0, w=0.0, k=0, d=0, use_team_color=True):
@@ -165,7 +172,7 @@ class GrSimSender(Sender):
                 raise ValueError(f"Error encoding grSim message: {e}") from e
         self.sock.sendto(msg, self.destination)
 
-    def send_command(self, robot_command: RobotCommand, use_team_color=True, file_writer=None, frame_number:int=-1) -> None:
+    def send_command(self, robot_command: RobotCommand, use_team_color=True) -> None:
         """
         Convert a RobotCommand object into a grSim command and send it.
 
@@ -173,8 +180,10 @@ class GrSimSender(Sender):
             robot_command (RobotCommand): The robot command object.
             us (bool): Whether this is for our team (True) or the opponent.
         """
-        if file_writer:
-            print(robot_command, self.is_yellow, frame_number, file=file_writer)
+        if self.recorder is not None:
+            # use_team_color=False sends the command to the other team's robot
+            is_yellow = self.is_yellow if use_team_color else not self.is_yellow
+            self.recorder.record_command(is_yellow, robot_command)
         packet = self.gsc.convert(robot_command=robot_command, use_team_color=use_team_color)
         encoded_msg = self.gsc.encode(packet)
         self.send(encoded_msg)

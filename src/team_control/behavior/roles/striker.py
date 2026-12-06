@@ -6,7 +6,6 @@ from enum import Enum, auto
 import numpy as np
 
 from team_control.behavior.context import RobotContext, RoleArea, teammate_can_chase_ball
-from team_control.behavior.robot import Robot
 from team_control.behavior.phases import (
     ChasingBallStateMachine,
     KickToGoalStateMachine,
@@ -14,6 +13,7 @@ from team_control.behavior.phases import (
     StrikerStateMachine,
 )
 from team_control.behavior.phases.basic import InterceptionStateMachine, ShadowBallStateMachine
+from team_control.behavior.robot import Robot
 from team_control.behavior.role import Role
 from team_control.motion.obstacles.helpers import check_possession
 

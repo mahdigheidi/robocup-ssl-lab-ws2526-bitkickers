@@ -9,8 +9,8 @@ def send_ball_to_grsim(x, y, vx, vy, address="127.0.0.1", port=20011):
     with velocity (vx, vy).
 
     Args:
-        x (float): X position in mm.
-        y (float): Y position in mm.
+        x (float): X position in m.
+        y (float): Y position in m.
         vx (float): Velocity in X direction in m/s.
         vy (float): Velocity in Y direction in m/s.
     """

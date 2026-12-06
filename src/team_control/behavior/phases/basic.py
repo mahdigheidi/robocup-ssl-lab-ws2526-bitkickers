@@ -38,7 +38,7 @@ SAFE_DISTANCE = 600.0
 MAX_SPEED = 3000.0
 
 KICK_DISTANCE = 220.0
-KICK_POWER = 6
+KICK_POWER = 8
 
 MOVE_MAX_SPEED = 2000
 
@@ -133,7 +133,6 @@ class ShadowBallState(State[RobotContext]):
     def execute(self, context: RobotContext, **kwargs):
         sender: GrSimSender = kwargs["sender"]
         movement: RobotMovement = kwargs["movement"]
-        file_writer = kwargs["file_writer"] if kwargs["new_frame"] else None
 
         target = shadow_ball_target(
             context,
@@ -156,8 +155,6 @@ class ShadowBallState(State[RobotContext]):
 
         sender.send_command(
             RobotCommand(context.robot_id, vx, vy, w, kick=0, dribble=0),
-            file_writer=file_writer,
-            frame_number=kwargs["frame_number"]
         )
 
 
@@ -171,7 +168,6 @@ class HoldPositionFaceBallState(State[RobotContext]):
     def execute(self, context, **kwargs):
         sender: GrSimSender = kwargs["sender"]
         movement: RobotMovement = kwargs["movement"]
-        file_writer = kwargs["file_writer"] if kwargs["new_frame"] else None
 
         home_xy = np.array(self.home[:2], dtype=float)
         vx, vy = movement.go_to(context.my_state.position, home_xy, max_speed=MOVE_MAX_SPEED)
@@ -179,8 +175,6 @@ class HoldPositionFaceBallState(State[RobotContext]):
 
         sender.send_command(
             RobotCommand(context.robot_id, vx, vy, w, kick=0, dribble=0),
-            file_writer=file_writer,
-            frame_number=kwargs["frame_number"]
         )
 
 
@@ -198,7 +192,6 @@ class GoaliePositioningState(State[RobotContext]):
         sender: GrSimSender = kwargs["sender"]
         movement = kwargs["movement"]
         spawner: BallIdleSpawner = kwargs["spawner"]
-        file_writer = kwargs["file_writer"] if kwargs["new_frame"] else None
 
         robot_pos = context.my_state.position
         ball_pos = context.ball.position
@@ -254,14 +247,10 @@ class GoaliePositioningState(State[RobotContext]):
         w = movement.face_towards(robot_pos, ball_pos)
         sender.send_command(
             RobotCommand(context.robot_id, vx, vy, w, kick=0, dribble=0),
-            file_writer=file_writer,
-            frame_number=kwargs["frame_number"]
         )
         if context.has_possession and not context.teammates:
             sender.send_command(
                 RobotCommand(context.robot_id, 0, 0, 0, kick=6, dribble=0),
-                file_writer=file_writer,
-                frame_number=kwargs["frame_number"]
             )
 
 
@@ -297,7 +286,6 @@ class BlockPassingLaneState(State[RobotContext]):
     def execute(self, context: RobotContext, **kwargs):
         sender: GrSimSender = kwargs["sender"]
         movement = kwargs["movement"]
-        file_writer = kwargs["file_writer"] if kwargs["new_frame"] else None
 
         rx, ry, rtheta = context.my_state.position
         ball_pos = np.array(context.ball.position[:2], dtype=float)
@@ -335,8 +323,6 @@ class BlockPassingLaneState(State[RobotContext]):
 
         sender.send_command(
             RobotCommand(context.robot_id, vx, vy, w, kick=0, dribble=0),
-            file_writer=file_writer,
-            frame_number=kwargs["frame_number"]
         )
 
 
@@ -361,7 +347,6 @@ class InterceptFastBallState(State[RobotContext]):
     def execute(self, context: RobotContext, **kwargs):
         sender: GrSimSender = kwargs["sender"]
         movement = kwargs["movement"]
-        file_writer = kwargs["file_writer"] if kwargs["new_frame"] else None
 
         rx, ry, _ = context.my_state.position
         ball_x, ball_y = context.ball.position
@@ -414,8 +399,6 @@ class InterceptFastBallState(State[RobotContext]):
 
         sender.send_command(
             RobotCommand(context.robot_id, vx, vy, w, kick=0, dribble=1),
-            file_writer=file_writer,
-            frame_number=kwargs["frame_number"]
         )
 
 
@@ -457,7 +440,6 @@ class KickToGoalState(State[RobotContext]):
         sender: GrSimSender = kwargs["sender"]
         movement = kwargs["movement"]
         spawner: BallIdleSpawner = kwargs["spawner"]
-        file_writer = kwargs["file_writer"] if kwargs["new_frame"] else None
 
         rx, ry, rtheta = context.my_state.position
         bx, by = context.ball.position
@@ -505,8 +487,6 @@ class KickToGoalState(State[RobotContext]):
             # Keep dribbler on while aligning
             sender.send_command(
                 RobotCommand(context.robot_id, vx=vx, vy=vy, w=w, kick=0, dribble=1),
-                file_writer=file_writer,
-                frame_number=kwargs["frame_number"]
             )
             return
 
@@ -515,8 +495,6 @@ class KickToGoalState(State[RobotContext]):
         # --------------------------------------------
         sender.send_command(
             RobotCommand(context.robot_id, vx=0, vy=0, w=0, kick=KICK_POWER, dribble=0),
-            file_writer=file_writer,
-            frame_number=kwargs["frame_number"]
         )
 
 
@@ -547,7 +525,6 @@ class BlockingState(State[RobotContext]):
         sender: GrSimSender = kwargs["sender"]
         movement = kwargs["movement"]
         spawner: BallIdleSpawner = kwargs["spawner"]
-        file_writer = kwargs["file_writer"] if kwargs["new_frame"] else None
 
         # 1. Identify opponent with possession
         opponent_with_ball = None
@@ -601,8 +578,6 @@ class BlockingState(State[RobotContext]):
 
         sender.send_command(
             RobotCommand(context.robot_id, vx, vy, w, kick=0, dribble=0),
-            file_writer=file_writer,
-            frame_number=kwargs["frame_number"]
         )
 
 

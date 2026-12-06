@@ -1,3 +1,4 @@
+import math
 import socket
 
 from team_control.network.proto2 import grSim_Packet_pb2, grSim_Replacement_pb2
@@ -35,7 +36,7 @@ def send_robot_to_grsim(
     robot.yellowteam = team_yellow
     robot.x = x
     robot.y = y
-    robot.dir = orientation
+    robot.dir = math.degrees(orientation)  # grSim expects degrees here, not radians
 
     # Wrap inside a Replacement message
     replacement = grSim_Replacement_pb2.grSim_Replacement()

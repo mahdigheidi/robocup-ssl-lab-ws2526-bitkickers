@@ -47,11 +47,6 @@ class Robot(Generic[R]):
         self._phase_machine: StateMachine[RobotContext] = role.create_phase_machine(
             self.current_phase
         )
-        self.file_writer = open(
-            f'learning_data/{'yellow' if is_yellow else 'blue'}_{robot_id}.txt',
-            'w+',
-            encoding='utf-8'
-        )
 
     def spawn(self, x: float, y: float, orientation: float = 0.0):
         """
@@ -115,9 +110,6 @@ class Robot(Generic[R]):
         # ROLE decides phase transitions
         if hasattr(self.role, "update_phase"):
             self.role.update_phase(self, context)
-
-        kwargs["file_writer"] = self.file_writer
-        kwargs["frame_number"] = world_state.frame_number
 
         # Execute current phase's state machine
         self._phase_machine.execute(context, sender=sender, movement=self.movement, **kwargs)

@@ -10,13 +10,21 @@ import numpy as np
 
 from team_control.behavior import enable_logging
 from team_control.behavior.context import WorldState
+from team_control.behavior.external_policy import (
+    DEFAULT_LOADER,
+    ExternalPolicy,
+    load_external_policy,
+)
 from team_control.behavior.robot import Robot
 from team_control.behavior.roles.defender import Defender
 from team_control.behavior.roles.goalie import Goalkeeper
 from team_control.behavior.roles.midfielder import Midfielder
 from team_control.behavior.roles.striker import Striker
+from team_control.data.recorder import DatasetRecorder
 from team_control.network.ssl_sockets import GrSimSender
 from team_control.sim.ball_spawner import BallSpawner
+from team_control.sim.drills import CHOICES as DRILL_CHOICES
+from team_control.sim.drills import Start, sample_start
 from team_control.sim.send_ball_grsim import send_ball_to_grsim
 from team_control.world.model import WorldModel
 
@@ -28,6 +36,7 @@ DIVISION = "B"
 YELLOW_GOAL = np.array([4500.0, 0.0])
 
 BLUE_GOAL = np.array([-4500.0, 0.0])
+POLICY_RESEND_PERIOD = 1 / 60  # s, resend a policy team's last commands between world states
 
 
 def spawn_ball_randomly_in_the_middle():
@@ -35,6 +44,20 @@ def spawn_ball_randomly_in_the_middle():
     y = random.uniform(-0.5, 0.5)
     send_ball_to_grsim(x, y, 0, 0)
     time.sleep(0.1)
+
+
+def place_for_drill(rng: random.Random, drill: str, teams: list[dict[int, Robot]]) -> Start:
+    """Teleport the given robots and the ball into the start of a drill (see sim/drills.py)."""
+    team_robots = [robot for team in teams for robot in team.values()]
+    start = sample_start(rng, drill, [(r.is_yellow, r.robot_id) for r in team_robots])
+    for robot in team_robots:
+        x, y, orientation = start.poses[(robot.is_yellow, robot.robot_id)]
+        robot.spawn(x, y, orientation)
+        time.sleep(0.01)
+    bx, by, bvx, bvy = start.ball
+    send_ball_to_grsim(bx / 1000, by / 1000, bvx, bvy)  # ball position in m
+    time.sleep(0.1)
+    return start
 
 
 # MAIN TEAM PROCESS
@@ -55,6 +78,54 @@ def team_control_process(wm: WorldModel):
     parser.add_argument(
         "--ball", action="store_true", help="Send ball commands (do not enable in competition!)"
     )
+    parser.add_argument(
+        "--record",
+        nargs="?",
+        const="learning_data",
+        default=None,
+        metavar="DIR",
+        help="Record (frame_id, world_state, commands) per tick to DIR (default learning_data)",
+    )
+    parser.add_argument(
+        "--drill",
+        choices=DRILL_CHOICES,
+        default=None,
+        help="With --ball: start every episode (at startup and after each stoppage) in this "
+        "situation: random positions, shots at a goal, the ball in a defence area, a robot "
+        "with the ball, or a mix of all (see sim/drills.py)",
+    )
+    parser.add_argument(
+        "--random-start",
+        action="store_const",
+        dest="drill",
+        const="random",
+        help="Same as --drill random",
+    )
+    parser.add_argument("--seed", type=int, default=None, help="Seed for --drill")
+    parser.add_argument(
+        "--episode-length",
+        type=float,
+        default=None,
+        metavar="SECONDS",
+        help="With --ball: restart (as after a stoppage) every SECONDS even without a goal or "
+        "ball out (default: per drill, 6-8 s; none for normal play)",
+    )
+    parser.add_argument(
+        "--yellow-policy",
+        metavar="CHECKPOINT",
+        help="Drive yellow with a trained policy, not the scripted roles",
+    )
+    parser.add_argument(
+        "--blue-policy",
+        metavar="CHECKPOINT",
+        help="Drive blue with a trained policy, not the scripted roles",
+    )
+    parser.add_argument(
+        "--policy-loader",
+        default=DEFAULT_LOADER,
+        metavar="MODULE:FUNC",
+        help=f"Loader called as FUNC(checkpoint, team) (default {DEFAULT_LOADER})",
+    )
 
     parsed_args = parser.parse_args()
 
@@ -64,14 +135,20 @@ def team_control_process(wm: WorldModel):
         SIM_IP = parsed_args.ip
 
     # Determine which teams to run based on parsed arguments
-    run_blue = not parsed_args.yellow
-    run_yellow = not parsed_args.blue
+    # a team driven by a policy always runs (its robots are spawned as usual)
+    run_blue = not parsed_args.yellow or bool(parsed_args.blue_policy)
+    run_yellow = not parsed_args.blue or bool(parsed_args.yellow_policy)
     run_ball = parsed_args.ball
+    record_dir = parsed_args.record
+    drill = parsed_args.drill
+    if drill and not run_ball:
+        parser.error("--drill/--random-start needs --ball (the ball is reset for every episode)")
+    rng = random.Random(parsed_args.seed)
 
     if run_yellow:
-        print("Starting YELLOW team...")
+        print(f"Starting YELLOW team ({parsed_args.yellow_policy or 'scripted'})...")
     if run_blue:
-        print("Starting BLUE team...")
+        print(f"Starting BLUE team ({parsed_args.blue_policy or 'scripted'})...")
     print(f"Sim IP: {SIM_IP}")
 
     print("------------------------------------")
@@ -92,6 +169,42 @@ def team_control_process(wm: WorldModel):
     )
 
     spawner = BallSpawner(division=DIVISION)
+
+    recorder: DatasetRecorder | None = None
+    if record_dir:
+        recorder = DatasetRecorder(
+            record_dir,
+            metadata={
+                "sim_ip": SIM_IP,
+                "division": DIVISION,
+                "teams": [t for t, on in (("yellow", run_yellow), ("blue", run_blue)) if on],
+                "ball_respawn": run_ball,
+                "drill": drill,
+                "episode_length": parsed_args.episode_length,
+                "seed": parsed_args.seed,
+                # a session with a policy-driven team is NOT expert data for cloning
+                "yellow_policy": parsed_args.yellow_policy,
+                "blue_policy": parsed_args.blue_policy,
+            },
+        )
+        sender.recorder = recorder
+        blue_sender.recorder = recorder
+        print(f"Recording to {recorder.path}")
+
+    # Teams driven by an external policy: is_yellow -> (policy, sender)
+    policies: dict[bool, tuple[ExternalPolicy, GrSimSender]] = {}
+    for is_yellow, ckpt, team_sender in (
+        (True, parsed_args.yellow_policy, sender),
+        (False, parsed_args.blue_policy, blue_sender),
+    ):
+        if ckpt:
+            team = "yellow" if is_yellow else "blue"
+            policies[is_yellow] = (
+                load_external_policy(parsed_args.policy_loader, ckpt, team),
+                team_sender,
+            )
+    policy_commands: dict[bool, dict] = {is_yellow: {} for is_yellow in policies}
+    last_policy_send = 0.0
 
     # Create yellow robots
     robots: dict[int, Robot] = {}
@@ -153,29 +266,68 @@ def team_control_process(wm: WorldModel):
         except Exception as e:
             print("Blue team spawn failed:", e)
 
-    # Spawn ball
-    if run_ball:
+    # Episode bookkeeping: when it started, when it times out, and the drill to record
+    episode_start = time.time()
+    episode_length = parsed_args.episode_length
+    start_event: str | None = None  # recorded on the first row of the next episode
+
+    def start_episode() -> None:
+        """Teleport into the next drill (or just reset the ball) and restart the clock."""
+        nonlocal episode_start, episode_length, start_event
+        if drill:
+            start = place_for_drill(rng, drill, [robots, blue_robots])
+            episode_length = parsed_args.episode_length or start.episode_length
+            start_event = f"start_{start.drill}"
+        elif run_ball:
+            spawn_ball_randomly_in_the_middle()
+        episode_start = time.time()
+
+    def restart_after_stoppage() -> None:
+        """New episode after a goal, ball out or timeout."""
+        start_episode()
+        for policy, _ in policies.values():
+            if hasattr(policy, "reset"):
+                policy.reset()  # its frame history must not span the teleport
+
+    if run_ball and not drill:
         send_ball_to_grsim(0.0, 0.0, 0.0, 0.0)
 
     # World state
     world_state = WorldState()
     version = 0
-    time.sleep(2)
-    new_frame = False
+    time.sleep(2)  # let the spawned robots arrive
+
+    # Act only once vision is flowing: without frames the world state is empty.
+    if wm.get_version() == 0:
+        print("Waiting for vision from grSim (is grSim running and sending vision?) ...")
+        while wm.get_version() == 0:
+            time.sleep(0.05)
+        print("Vision received, starting.")
+    if drill:
+        start_episode()  # only now: a drill's ball may already be rolling
 
     # MAIN LOOP
-    frame_writer = open('learning_data/frame.txt', 'w+', encoding='utf-8')
+    ball_was_in_goal = False
 
     while True:
+        new_tick = False
         if version < wm.get_version():
             version = wm.get_version()
             now = time.time()
+            new_tick = True
 
             world_state.update(wm, now)
-            new_frame = True
-            latest_frame = wm.get_latest_frame()
-            print(latest_frame, file=frame_writer)
+            if recorder:
+                recorder.begin_tick(world_state, now)
+                if start_event:
+                    recorder.add_event(start_event)
+                    start_event = None
 
+            for is_yellow, (policy, team_sender) in policies.items():
+                policy_commands[is_yellow] = policy.act(world_state)
+                for command in policy_commands[is_yellow].values():
+                    team_sender.send_command(command)
+            last_policy_send = now
 
             for rid, robo in robots.items():
                 try:
@@ -193,43 +345,78 @@ def team_control_process(wm: WorldModel):
 
         # Execute behaviors
 
-        for robo in robots.values():
-            robo.execute_behavior(
-                world_state=world_state,
-                sender=sender,
-                spawner=spawner,
-                new_frame=new_frame
-            )
-        for robo in blue_robots.values():
-            robo.execute_behavior(
-                world_state=world_state,
-                sender=blue_sender,
-                spawner=spawner,
-                new_frame=new_frame
-            )
-        new_frame = False
+        # A robot missing from vision right now (off the field, occluded, frame not
+        # merged yet) gets no command this time instead of crashing the team.
+        for rid, robo in robots.items():
+            if (
+                True not in policies
+                and world_state.get_robot_state(rid, is_yellow=True) is not None
+            ):
+                robo.execute_behavior(
+                    world_state=world_state,
+                    sender=sender,
+                    spawner=spawner,
+                )
+        for rid, robo in blue_robots.items():
+            if (
+                False not in policies
+                and world_state.get_robot_state(rid, is_yellow=False) is not None
+            ):
+                robo.execute_behavior(
+                    world_state=world_state,
+                    sender=blue_sender,
+                    spawner=spawner,
+                )
+        # policy teams act once per world state; keep their last commands alive in between
+        if policies and time.time() - last_policy_send > POLICY_RESEND_PERIOD:
+            for is_yellow, (_, team_sender) in policies.items():
+                for command in policy_commands[is_yellow].values():
+                    team_sender.send_command(command)
+            last_policy_send = time.time()
 
         # ------------   CHECK FOR GOAL (DO NOT CHANGE)  ------------
-        ball_pos = world_state.ball.position
-        goal_y_min = -spawner.goal_width / 2
-        goal_y_max = spawner.goal_width / 2
+        # Only on a new world state, and a goal counts once, when the ball enters the
+        # goal: the loop runs many times per frame, and without --ball the ball stays in.
+        if new_tick:
+            ball_pos = world_state.ball.position
+            goal_y_min = -spawner.goal_width / 2
+            goal_y_max = spawner.goal_width / 2
+            in_goal_mouth = goal_y_min <= ball_pos[1] <= goal_y_max
+            blue_scored = ball_pos[0] >= spawner.goal_line_x and in_goal_mouth
+            yellow_scored = ball_pos[0] <= -spawner.goal_line_x and in_goal_mouth
+            new_goal = (blue_scored or yellow_scored) and not ball_was_in_goal
+            ball_was_in_goal = blue_scored or yellow_scored
 
-        if ball_pos[0] >= spawner.goal_line_x and goal_y_min <= ball_pos[1] <= goal_y_max:
-            goal_count_blue += 1
-            print("Blue Team scored a GOAL !!!!!")
-            print(f"Blue Team Goals: {goal_count_blue}")
-            print(f"Yellow Team Goals: {goal_count_yellow}")
-            if run_ball:
-                spawn_ball_randomly_in_the_middle()
+            if new_goal and blue_scored:
+                goal_count_blue += 1
+                print("Blue Team scored a GOAL !!!!!")
+                print(f"Blue Team Goals: {goal_count_blue}")
+                print(f"Yellow Team Goals: {goal_count_yellow}")
+                if recorder:
+                    recorder.add_event("goal_blue")
+                if run_ball:
+                    restart_after_stoppage()
 
-        elif ball_pos[0] <= -spawner.goal_line_x and goal_y_min <= ball_pos[1] <= goal_y_max:
-            goal_count_yellow += 1
-            print("Yellow Team scored a GOAL !!!!!")
-            print(f"Yellow Team Goals: {goal_count_yellow}")
-            print(f"Blue Team Goals: {goal_count_blue}")
-            if run_ball:
-                spawn_ball_randomly_in_the_middle()
+            elif new_goal and yellow_scored:
+                goal_count_yellow += 1
+                print("Yellow Team scored a GOAL !!!!!")
+                print(f"Yellow Team Goals: {goal_count_yellow}")
+                print(f"Blue Team Goals: {goal_count_blue}")
+                if recorder:
+                    recorder.add_event("goal_yellow")
+                if run_ball:
+                    restart_after_stoppage()
 
-        elif not spawner.is_ball_in_field(ball_pos):
-            if run_ball:
-                spawn_ball_randomly_in_the_middle()
+            elif not ball_was_in_goal and not spawner.is_ball_in_field(ball_pos):
+                if recorder:
+                    recorder.add_event("ball_out")
+                if run_ball:
+                    restart_after_stoppage()
+
+            elif run_ball and episode_length and now - episode_start > episode_length:
+                if recorder:
+                    recorder.add_event("episode_timeout")
+                restart_after_stoppage()
+
+        if recorder:
+            recorder.end_tick()  # writes the row opened for this tick, if any
