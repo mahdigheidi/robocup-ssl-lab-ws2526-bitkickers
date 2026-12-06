@@ -16,6 +16,11 @@ from team_control.behavior.phases import (
 )
 from team_control.behavior.phases.ball_handling import ReceivingStateMachine
 from team_control.behavior.phases.basic import ShadowBallStateMachine
+from team_control.behavior.phases.goalie_distribution import (
+    DEFENDER_OUTLET,
+    OutletStateMachine,
+    own_goalie_has_ball,
+)
 from team_control.behavior.role import Role
 from team_control.motion.obstacles.helpers import check_possession
 from team_control.utils.state_machine import StateMachine
@@ -42,6 +47,7 @@ class Defender(Role):
         CLEARING = auto()  # Shoot upfield
         RECEIVING = auto()  # Receive pass
         SHADOW = auto()  # Shadow ball outside area
+        OUTLET = auto()  # Offer a pass to our goalie
 
     def __init__(self, home=(2200.0, -1000.0)):
         super().__init__()
@@ -68,6 +74,8 @@ class Defender(Role):
 
         elif phase == Defender.Phase.SHADOW:
             return ShadowBallStateMachine(ROLE_AREA)
+        elif phase == Defender.Phase.OUTLET:
+            return OutletStateMachine(ROLE_AREA, DEFENDER_OUTLET)
 
     def update_phase(self, robot, context: RobotContext):
 
@@ -121,6 +129,14 @@ class Defender(Role):
                 else:
                     # Fallback to clearing/shooting if no good pass targets
                     robot.switch_phase(self.Phase.CLEARING)
+            return
+
+        # --------------------------------------------------
+        # 2a) Ball in our defence area (our goalie has it or gets it) → OUTLET
+        # --------------------------------------------------
+        if own_goalie_has_ball(context):
+            if robot.current_phase != self.Phase.OUTLET:
+                robot.switch_phase(self.Phase.OUTLET)
             return
 
         # --------------------------------------------------
