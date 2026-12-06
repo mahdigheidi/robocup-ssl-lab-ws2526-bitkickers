@@ -23,7 +23,7 @@ class RobotCommand:
         vx (float): Velocity along the X-axis (m/s).
         vy (float): Velocity along the Y-axis (m/s).
         w (float): Angular velocity (rad/s).
-        kick (int): Kick flag (0 = no kick, 1 = kick).
+        kick (float): Kick speed in m/s (0 = no kick).
         dribble (int): Dribble flag (0 = off, 1 = on).
         time_origin (float): Original creation time of the packet.
         time_set (float): Timestamp when this RobotCommand object was instantiated.
@@ -35,7 +35,7 @@ class RobotCommand:
         vx: float = 0.0,
         vy: float = 0.0,
         w: float = 0.0,
-        kick: int = 0,
+        kick: float = 0.0,
         dribble: int = 0,
         time_origin: float = 0.0,
     ):
@@ -47,7 +47,7 @@ class RobotCommand:
             vx (float): Desired X velocity.
             vy (float): Desired Y velocity.
             w (float): Desired angular velocity.
-            kick (int): Kick command (0 or 1).
+            kick (float): Kick speed in m/s (0 = no kick).
             dribble (int): Dribble command (0 or 1).
             time_origin (float): Original packet creation time. Default=0.0.
 
@@ -59,7 +59,7 @@ class RobotCommand:
         self.vx: float = float(vx)
         self.vy: float = float(vy)
         self.w: float = float(w)
-        self.kick: int = int(kick)
+        self.kick: float = float(kick)  # grSim takes the speed as a float; int() truncated 4.9 to 4
         self.dribble: int = int(dribble)
         self.time_origin: float = float(time_origin)
 
@@ -125,7 +125,7 @@ class RobotCommand:
             float(vx),
             float(vy),
             float(w),
-            int(kick),
+            float(kick),
             int(dribble),
             float(time_origin),
         ]

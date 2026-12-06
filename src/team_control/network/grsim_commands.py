@@ -55,7 +55,7 @@ class GrSimRobotCommands:
         self.is_yellow = new_is_yellow
 
     def _robot_command_wrapper(
-        self, robot_id: int, vx: float, vy: float, w: float, k: int, d: bool
+        self, robot_id: int, vx: float, vy: float, w: float, k: float, d: bool
     ) -> object:
         """
         Wrap raw command parameters into a grSim_Robot_Command protobuf.
