@@ -20,6 +20,7 @@ from team_control.behavior.roles.defender import Defender
 from team_control.behavior.roles.goalie import Goalkeeper
 from team_control.behavior.roles.midfielder import Midfielder
 from team_control.behavior.roles.striker import Striker
+from team_control.data.action_noise import ActionNoise, DaggerMixer, NoiseConfig
 from team_control.data.recorder import DatasetRecorder
 from team_control.network.ssl_sockets import GrSimSender
 from team_control.sim.ball_spawner import BallSpawner
@@ -121,6 +122,31 @@ def team_control_process(wm: WorldModel):
         help="Drive blue with a trained policy, not the scripted roles",
     )
     parser.add_argument(
+        "--action-noise",
+        nargs="?",
+        type=float,
+        const=NoiseConfig.speed_std,
+        default=None,
+        metavar="SPEED_STD",
+        help="DART recording: scripted robots execute perturbed commands (velocity offsets of "
+        f"SPEED_STD m/s, default {NoiseConfig.speed_std}, plus slowdowns, held ~0.5 s); the "
+        "recorded commands stay clean",
+    )
+    parser.add_argument(
+        "--dagger-policy",
+        default=None,
+        metavar="CHECKPOINT",
+        help="DAgger recording: this policy drives both teams while the scripted roles only "
+        "compute their commands, which are recorded as labels (use with --record)",
+    )
+    parser.add_argument(
+        "--beta",
+        type=float,
+        default=0.0,
+        help="With --dagger-policy: share of time the scripted roles drive instead of the "
+        "policy, per robot, switching about once a second (default 0)",
+    )
+    parser.add_argument(
         "--policy-loader",
         default=DEFAULT_LOADER,
         metavar="MODULE:FUNC",
@@ -143,7 +169,22 @@ def team_control_process(wm: WorldModel):
     drill = parsed_args.drill
     if drill and not run_ball:
         parser.error("--drill/--random-start needs --ball (the ball is reset for every episode)")
+    dagger = parsed_args.dagger_policy
+    any_policy = bool(parsed_args.yellow_policy or parsed_args.blue_policy)
+    if dagger and any_policy:
+        parser.error("--dagger-policy drives both teams; leave out --yellow-policy/--blue-policy")
+    if parsed_args.action_noise is not None and (dagger or any_policy):
+        parser.error(
+            "--action-noise perturbs the scripted team; it cannot be combined with policies"
+        )
+    if not 0.0 <= parsed_args.beta <= 1.0:
+        parser.error("--beta must be between 0 and 1")
     rng = random.Random(parsed_args.seed)
+    noise = (
+        NoiseConfig(speed_std=parsed_args.action_noise)
+        if parsed_args.action_noise is not None
+        else None
+    )
 
     if run_yellow:
         print(f"Starting YELLOW team ({parsed_args.yellow_policy or 'scripted'})...")
@@ -185,6 +226,12 @@ def team_control_process(wm: WorldModel):
                 # a session with a policy-driven team is NOT expert data for cloning
                 "yellow_policy": parsed_args.yellow_policy,
                 "blue_policy": parsed_args.blue_policy,
+                # DART: executed commands were perturbed, the recorded ones are clean
+                "action_noise": noise.as_dict() if noise else None,
+                # DAgger: the policy drove (the scripted team with probability beta),
+                # the recorded commands are the scripted team's labels
+                "dagger_policy": dagger,
+                "beta": parsed_args.beta if dagger else None,
             },
         )
         sender.recorder = recorder
@@ -203,6 +250,25 @@ def team_control_process(wm: WorldModel):
                 load_external_policy(parsed_args.policy_loader, ckpt, team),
                 team_sender,
             )
+    if noise is not None:
+        action_noise = ActionNoise(noise, random.Random(rng.random()))
+        sender.perturb = blue_sender.perturb = action_noise.perturb
+        print(f"DART: perturbing the executed commands ({noise.as_dict()})")
+    mixer: DaggerMixer | None = None
+    if dagger:
+        # The scripted senders record their commands (the labels) but only execute them
+        # while the scripted team drives; the policy's senders record nothing.
+        mixer = DaggerMixer(parsed_args.beta, random.Random(rng.random()))
+        sender.should_send = blue_sender.should_send = mixer.scripted_drives
+        for is_yellow in (True, False):
+            policy_sender = GrSimSender(ip=SIM_IP, port=CMD_LISTEN_PORT, is_yellow=is_yellow)
+            policy_sender.should_send = mixer.policy_drives
+            team = "yellow" if is_yellow else "blue"
+            policies[is_yellow] = (
+                load_external_policy(parsed_args.policy_loader, dagger, team),
+                policy_sender,
+            )
+        print(f"DAgger: {dagger} drives, scripted roles label (beta {parsed_args.beta})")
     policy_commands: dict[bool, dict] = {is_yellow: {} for is_yellow in policies}
     last_policy_send = 0.0
 
@@ -348,20 +414,18 @@ def team_control_process(wm: WorldModel):
         # A robot missing from vision right now (off the field, occluded, frame not
         # merged yet) gets no command this time instead of crashing the team.
         for rid, robo in robots.items():
-            if (
-                True not in policies
-                and world_state.get_robot_state(rid, is_yellow=True) is not None
-            ):
+            if (True not in policies or mixer is not None) and world_state.get_robot_state(
+                rid, is_yellow=True
+            ) is not None:
                 robo.execute_behavior(
                     world_state=world_state,
                     sender=sender,
                     spawner=spawner,
                 )
         for rid, robo in blue_robots.items():
-            if (
-                False not in policies
-                and world_state.get_robot_state(rid, is_yellow=False) is not None
-            ):
+            if (False not in policies or mixer is not None) and world_state.get_robot_state(
+                rid, is_yellow=False
+            ) is not None:
                 robo.execute_behavior(
                     world_state=world_state,
                     sender=blue_sender,

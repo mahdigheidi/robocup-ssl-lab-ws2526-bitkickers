@@ -16,6 +16,7 @@ Author:
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from team_control.network.grsim_commands import GrSimRobotCommands
@@ -145,6 +146,11 @@ class GrSimSender(Sender):
         self.gsc = GrSimRobotCommands(is_yellow=is_yellow)
         # Set to a DatasetRecorder to record every command sent (see team_control.data)
         self.recorder: DatasetRecorder | None = None
+        # Optional hooks for recording DART/DAgger data (see team_control.data.action_noise):
+        # perturb(is_yellow, command) -> command actually executed (the recorded one stays clean);
+        # should_send(is_yellow, robot_id) -> False records the command without executing it
+        self.perturb: Callable[[bool, RobotCommand], RobotCommand] | None = None
+        self.should_send: Callable[[bool, int], bool] | None = None
         super().__init__(ip=ip, port=port)
 
     def new_raw_command(self, robot_id, vx=0.0, vy=0.0, w=0.0, k=0, d=0, use_team_color=True):
@@ -180,10 +186,14 @@ class GrSimSender(Sender):
             robot_command (RobotCommand): The robot command object.
             us (bool): Whether this is for our team (True) or the opponent.
         """
+        # use_team_color=False sends the command to the other team's robot
+        is_yellow = self.is_yellow if use_team_color else not self.is_yellow
         if self.recorder is not None:
-            # use_team_color=False sends the command to the other team's robot
-            is_yellow = self.is_yellow if use_team_color else not self.is_yellow
             self.recorder.record_command(is_yellow, robot_command)
+        if self.should_send is not None and not self.should_send(is_yellow, robot_command.robot_id):
+            return
+        if self.perturb is not None:
+            robot_command = self.perturb(is_yellow, robot_command)
         packet = self.gsc.convert(robot_command=robot_command, use_team_color=use_team_color)
         encoded_msg = self.gsc.encode(packet)
         self.send(encoded_msg)
