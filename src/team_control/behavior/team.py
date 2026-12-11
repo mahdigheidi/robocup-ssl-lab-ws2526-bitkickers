@@ -394,6 +394,9 @@ def team_control_process(wm: WorldModel):
                 for command in policy_commands[is_yellow].values():
                     team_sender.send_command(command)
             last_policy_send = now
+            # A learning policy (ssl_learning.rl) asks for a fresh episode after a training update
+            if run_ball and any(getattr(p, "wants_restart", False) for p, _ in policies.values()):
+                restart_after_stoppage()
 
             for rid, robo in robots.items():
                 try:
