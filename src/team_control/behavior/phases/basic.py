@@ -5,10 +5,10 @@ from typing import Optional
 import numpy as np
 
 from team_control.behavior.context import RobotContext, RoleArea
-from team_control.behavior.phases.ball_handling import is_path_blocked
+from team_control.behavior.phases.ball_handling import KICK_PUSH, is_path_blocked
 from team_control.motion.movement import RobotMovement, time_to_reach
-from team_control.motion.obstacles.helpers import avoid_collision_robust, is_safe_from_robots
-from team_control.network.robot_command import RobotCommand
+from team_control.motion.obstacles.helpers import COLLISION_DISTANCE
+from team_control.network.robot_command import MAX_KICK_SPEED, RobotCommand
 from team_control.network.ssl_sockets import GrSimSender
 from team_control.sim.ball_idle_spawner import BallIdleSpawner
 from team_control.utils.state_machine import State, StateMachine
@@ -38,7 +38,7 @@ SAFE_DISTANCE = 600.0
 MAX_SPEED = 3000.0
 
 KICK_DISTANCE = 220.0
-KICK_POWER = 8
+KICK_POWER = MAX_KICK_SPEED  # m/s
 
 MOVE_MAX_SPEED = 2000
 
@@ -227,12 +227,8 @@ class GoaliePositioningState(State[RobotContext]):
             target_y = GOALIE_POSITION_FRACTION * ball_pos[1]
             max_acc = GOALIE_MAX_ACCELERATION_BASE
 
-        # Avoid collision with other robots
         obstacles = list(context.opponents.values()) + list(context.teammates.values())
         static_obs = [tuple(o.position[:2]) for o in obstacles]
-        target_x, target_y = avoid_collision_robust(
-            robot_pos[0], robot_pos[1], target_x, target_y, obstacles
-        )
 
         # Project to legal area if provided
         if self.role_area is not None:
@@ -303,10 +299,8 @@ class BlockPassingLaneState(State[RobotContext]):
         target = ball_pos + dir_from_ball * self.BLOCK_DISTANCE
         tx, ty = target[0], target[1]
 
-        # Avoid collision with other robots
         obstacles = list(context.opponents.values()) + list(context.teammates.values())
         static_obs = [tuple(o.position[:2]) for o in obstacles]
-        tx, ty = avoid_collision_robust(rx, ry, tx, ty, obstacles)
 
         # Apply RoleArea constraints
         if self.role_area is not None:
@@ -324,6 +318,25 @@ class BlockPassingLaneState(State[RobotContext]):
         sender.send_command(
             RobotCommand(context.robot_id, vx, vy, w, kick=0, dribble=0),
         )
+
+
+def interception_point(context: RobotContext) -> tuple[float, float]:
+    """The point of the ball's path that we reach at the same time as the ball.
+
+    The ball is taken to roll straight on for STEPS * DT seconds. Points close to an opponent
+    do not count; if there is no other point, this is the ball itself.
+    """
+    t = np.arange(1, STEPS + 1) * DT
+    path = np.outer(t, context.ball.velocity) + context.ball.position
+    usable = np.ones(STEPS, dtype=bool)
+    for opponent in context.opponents.values():
+        usable &= np.hypot(*(path - opponent.position[:2]).T) >= COLLISION_DISTANCE + 200.0
+    if not usable.any():
+        return float(context.ball.position[0]), float(context.ball.position[1])
+    way = np.hypot(*(path - context.my_state.position[:2]).T)
+    difference = np.where(usable, np.abs(time_to_reach(way) - t), np.inf)
+    x, y = path[np.argmin(difference)]
+    return float(x), float(y)
 
 
 class InterceptFastBallState(State[RobotContext]):
@@ -348,38 +361,8 @@ class InterceptFastBallState(State[RobotContext]):
         sender: GrSimSender = kwargs["sender"]
         movement = kwargs["movement"]
 
-        rx, ry, _ = context.my_state.position
-        ball_x, ball_y = context.ball.position
-        ball_vx, ball_vy = context.ball.velocity
-
-        opponents = list(context.opponents.values())
-
-        best_target = None
-        best_diff = float("inf")
-
         # Proactive: predict globally first
-        for k in range(1, STEPS + 1):
-            bx_f = ball_x + ball_vx * k * DT
-            by_f = ball_y + ball_vy * k * DT
-
-            # Check if this future point is safe from opponents
-            opp_positions = [op.position for op in opponents]
-            if not is_safe_from_robots(bx_f, by_f, opp_positions):
-                continue
-
-            dist_mm = np.hypot(bx_f - rx, by_f - ry)
-            t_robot = time_to_reach(dist_mm)
-            t_ball = k * DT
-
-            diff = abs(t_robot - t_ball)
-            if diff < best_diff:
-                best_diff = diff
-                best_target = (bx_f, by_f)
-
-        if best_target is None:
-            best_target = (ball_x, ball_y)
-
-        tx, ty = best_target
+        tx, ty = interception_point(context)
 
         # Project to legal area after finding best global target to be proactive
         if self.role_area is not None:
@@ -387,7 +370,6 @@ class InterceptFastBallState(State[RobotContext]):
 
         obstacles = list(context.opponents.values()) + list(context.teammates.values())
         static_obs = [tuple(o.position[:2]) for o in obstacles]
-        tx, ty = avoid_collision_robust(rx, ry, tx, ty, obstacles)
 
         vx, vy = movement.go_to(
             context.my_state.position,
@@ -494,7 +476,7 @@ class KickToGoalState(State[RobotContext]):
         # 3. KICK
         # --------------------------------------------
         sender.send_command(
-            RobotCommand(context.robot_id, vx=0, vy=0, w=0, kick=KICK_POWER, dribble=0),
+            RobotCommand(context.robot_id, vx=KICK_PUSH, vy=0, w=0, kick=KICK_POWER, dribble=0),
         )
 
 
@@ -567,9 +549,6 @@ class BlockingState(State[RobotContext]):
 
         obstacles = list(context.opponents.values()) + list(context.teammates.values())
         static_obs = [tuple(o.position[:2]) for o in obstacles]
-        tx, ty = avoid_collision_robust(
-            context.my_state.position[0], context.my_state.position[1], tx, ty, obstacles
-        )
 
         vx, vy = movement.go_to(
             context.my_state.position, (tx, ty), max_speed=2500, static_obstacles=static_obs

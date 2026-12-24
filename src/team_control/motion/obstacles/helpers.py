@@ -168,21 +168,6 @@ def check_possession(
     return dist < threshold
 
 
-def avoid_collision_robust(rx, ry, tx, ty, opponents, safe_dist=COLLISION_DISTANCE + 20.0):
-    """Avoid collisions with a dynamic list of opponent robots."""
-    for op_pos in opponents:
-        # op_pos is likely EntityState or np.ndarray
-        pos = op_pos.position[:2] if hasattr(op_pos, "position") else op_pos[:2]
-        d = math.hypot(tx - pos[0], ty - pos[1])
-        if 5.0 < d < safe_dist:
-            push = (safe_dist - d) / safe_dist
-            dx = (tx - pos[0]) / d
-            dy = (ty - pos[1]) / d
-            tx += dx * push * (COLLISION_DISTANCE / 1.5)
-            ty += dy * push * (COLLISION_DISTANCE / 1.5)
-    return tx, ty
-
-
 # ----------------------------------------------------
 # ---------------- ROLE AREA SYSTEM ------------------
 # ----------------------------------------------------

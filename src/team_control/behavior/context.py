@@ -2,17 +2,39 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import numpy as np
 from shapely.geometry import Point, Polygon
 
+from team_control.motion.path_planner import (
+    FIELD_HALF_LENGTH,
+    FIELD_HALF_WIDTH,
+    ROBOT_RADIUS,
+    defense_zone,
+)
+
 if TYPE_CHECKING:
     from team_control.world.model import WorldModel
 # Configuration Constants
 
 POSSESSION_THRESHOLD = 120  # mm - distance threshold for ball possession
+KICKER_HALF_WIDTH = 45  # mm - the ball has to be this close to the middle of the kicker
+
+
+def ball_at_kicker(robot: np.ndarray, ball: np.ndarray) -> bool:
+    """The robot has the ball: it is close and in front of the kicker.
+
+    A ball that touches the side or the back of the robot is just as close, but the robot can
+    neither turn with it nor kick it.
+    """
+    dx, dy = float(ball[0] - robot[0]), float(ball[1] - robot[1])
+    c, s = math.cos(robot[2]), math.sin(robot[2])
+    in_front, sideways = dx * c + dy * s, abs(dy * c - dx * s)
+    close = math.hypot(dx, dy) < POSSESSION_THRESHOLD
+    return close and in_front > 0 and sideways < KICKER_HALF_WIDTH
 
 
 @dataclass(slots=True, frozen=True)
@@ -73,9 +95,9 @@ def _init_role_areas():
     """Initialize role area mappings after RoleArea class is defined."""
     global _ROLE_AREAS_BY_ID
     _ROLE_AREAS_BY_ID = {
-        1: RoleArea(x_min=1500.0, x_max=4500.0, y_min=-2900.0, y_max=2900.0),  # Defender
-        2: RoleArea(x_min=-1500.0, x_max=1500.0, y_min=-2900.0, y_max=2900.0),  # Midfielder
-        3: RoleArea(x_min=-4500.0, x_max=-1500.0, y_min=-2900.0, y_max=2900.0),  # Striker
+        1: RoleArea(x_min=1500.0, x_max=4500.0, y_min=-3000.0, y_max=3000.0),  # Defender
+        2: RoleArea(x_min=-1500.0, x_max=1500.0, y_min=-3000.0, y_max=3000.0),  # Midfielder
+        3: RoleArea(x_min=-4500.0, x_max=-1500.0, y_min=-3000.0, y_max=3000.0),  # Striker
     }
 
 
@@ -163,53 +185,29 @@ class RoleArea:
         x: float,
         y: float,
         is_goalie: bool = False,
+        for_kicker: bool = False,
     ) -> np.ndarray:
         """
         Projects (x, y) into the nearest legal point inside the role area and within field.
+
+        (x, y) is a position for the robot's centre, so its whole body stays legal. With
+        for_kicker it is where the kicker should go (the ball): that point only has to be
+        legal itself, and RobotMovement.go_to keeps the body legal. Otherwise a ball right
+        next to a line or a defense area could never be reached.
         """
-
-        from team_control.motion.obstacles.helpers import (
-            ROBOT_RADIUS,
-            defense_area_polygon_for_team,
-        )
-
         area = self.for_team(context.is_yellow)
+        margin = 0.0 if for_kicker else ROBOT_RADIUS + 10.0  # extra 10mm margin
 
-        # Buffer to keep robot body inside field
-        buffer = ROBOT_RADIUS + 10.0  # extra 10mm margin
+        # 1) Clamp to the field, then to the role area rectangle
+        cx = float(np.clip(x, -FIELD_HALF_LENGTH + margin, FIELD_HALF_LENGTH - margin))
+        cy = float(np.clip(y, -FIELD_HALF_WIDTH + margin, FIELD_HALF_WIDTH - margin))
+        cx = float(np.clip(cx, area.x_min, area.x_max))
+        cy = float(np.clip(cy, area.y_min, area.y_max))
 
-        # 1) Clamp to field boundaries with buffer
-        fx_min = -4500.0 + buffer
-        fx_max = 4500.0 - buffer
-        fy_min = -3000.0 + buffer
-        fy_max = 3000.0 - buffer
-
-        x = float(np.clip(x, fx_min, fx_max))
-        y = float(np.clip(y, fy_min, fy_max))
-
-        # 2) Clamp to role area rectangle
-        cx = float(np.clip(x, area.x_min, area.x_max))
-        cy = float(np.clip(y, area.y_min, area.y_max))
-
-        # 3) If inside a defense area and not allowed, push out
+        # 2) If inside a defense area and not allowed, leave it by the shortest way
         if not is_goalie:
-            # Check own defense
-            own_poly = Polygon(defense_area_polygon_for_team(context.is_yellow))
-            if Point(cx, cy).buffer(buffer).intersects(own_poly):
-                # Push x away from goal
-                if context.is_yellow:
-                    cx = min(cx, 3500.0 - buffer)
-                else:
-                    cx = max(cx, -3500.0 + buffer)
-
-            # Check opponent defense
-            opp_poly = Polygon(defense_area_polygon_for_team(not context.is_yellow))
-            if Point(cx, cy).buffer(buffer).intersects(opp_poly):
-                # Push x away from opponent goal
-                if context.is_yellow:
-                    cx = max(cx, -3500.0 + buffer)
-                else:
-                    cx = min(cx, 3500.0 - buffer)
+            for side in (1.0, -1.0):
+                cx, cy = defense_zone(side, margin - ROBOT_RADIUS).nearest_outside((cx, cy))
 
         return np.array([cx, cy], dtype=float)
 
@@ -326,8 +324,7 @@ class WorldState:
         }
 
         # Check possession
-        dist = float(np.linalg.norm(self._ball.position - my_state.position[:2]))
-        has_possession = dist < POSSESSION_THRESHOLD
+        has_possession = ball_at_kicker(my_state.position, self._ball.position)
 
         return RobotContext(
             robot_id=robot_id,

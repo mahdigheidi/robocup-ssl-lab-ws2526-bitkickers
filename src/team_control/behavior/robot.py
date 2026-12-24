@@ -106,6 +106,7 @@ class Robot(Generic[R]):
         # Build context for this robot from world state
 
         context = world_state.get_robot_context(self.robot_id, self.is_yellow)
+        self.movement.observe(context, world_state.frame_number)
 
         # ROLE decides phase transitions
         if hasattr(self.role, "update_phase"):

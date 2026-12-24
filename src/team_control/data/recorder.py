@@ -17,10 +17,12 @@ Row layout (units in the session's .meta.json):
      "commands": {"yellow": {"0": {"vx": .., "vy": .., "w": .., "kick": .., "dribble": .., "t": ..}, ...},
                   "blue":   {...}}}
 
-Tick semantics: begin_tick() opens a row when the world model has a new frame;
-every command sent until end_tick() is recorded, the last one per robot winning
-(that is the command grSim actually applies). Commands re-sent in later loop
-iterations, before the next frame, are not recorded.
+Tick semantics: begin_tick() opens a row when the world model has a new frame, and
+the row stays open until the next one. The team runs its behaviors many times per
+frame, and a robot often changes its state in the first of these runs: it notices
+that it is aligned, and kicks only in the second run. So the row takes every command
+of the frame. The last one per robot wins (grSim applies it for longest), except
+that a kick is never overwritten: it happens the moment it is sent.
 
 Only vision positions are stored, no velocities: models get motion from a stack
 of consecutive rows. The vision frames between two rows are frame_id[i+1] -
@@ -127,7 +129,11 @@ class DatasetRecorder:
         """Store a command for the open row (ignored when no row is open)."""
         if self._row is None:
             return
-        self._row["commands"]["yellow" if is_yellow else "blue"][str(command.robot_id)] = {
+        team = self._row["commands"]["yellow" if is_yellow else "blue"]
+        earlier = team.get(str(command.robot_id))
+        if earlier is not None and earlier["kick"] > 0 and command.kick <= 0:
+            return  # it has already kicked in this row
+        team[str(command.robot_id)] = {
             "vx": round(float(command.vx), DECIMALS),
             "vy": round(float(command.vy), DECIMALS),
             "w": round(float(command.w), DECIMALS),
@@ -146,7 +152,7 @@ class DatasetRecorder:
             self._row["world_state"]["events"].append(name)
 
     def end_tick(self) -> None:
-        """Write the open row, if any. Safe to call on every loop iteration."""
+        """Write the open row, if any (begin_tick does it before it opens the next one)."""
         if self._row is None:
             return
         self._file.write(json.dumps(self._row, separators=(",", ":")) + "\n")

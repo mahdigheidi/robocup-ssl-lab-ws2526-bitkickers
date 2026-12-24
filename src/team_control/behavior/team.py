@@ -22,7 +22,7 @@ from team_control.behavior.roles.midfielder import Midfielder
 from team_control.behavior.roles.striker import Striker
 from team_control.data.action_noise import ActionNoise, DaggerMixer, NoiseConfig
 from team_control.data.recorder import DatasetRecorder
-from team_control.network.ssl_sockets import GrSimSender
+from team_control.network.ssl_sockets import GrSimSender, KeepAlive
 from team_control.sim.ball_spawner import BallSpawner
 from team_control.sim.drills import CHOICES as DRILL_CHOICES
 from team_control.sim.drills import Start, sample_start
@@ -208,6 +208,9 @@ def team_control_process(wm: WorldModel):
         port=CMD_LISTEN_PORT,
         is_yellow=False,
     )
+    keep_alive = KeepAlive()  # grSim needs commands at a steady rate, however long a round takes
+    keep_alive.start()
+    sender.keep_alive = blue_sender.keep_alive = keep_alive
 
     spawner = BallSpawner(division=DIVISION)
 
@@ -263,6 +266,7 @@ def team_control_process(wm: WorldModel):
         for is_yellow in (True, False):
             policy_sender = GrSimSender(ip=SIM_IP, port=CMD_LISTEN_PORT, is_yellow=is_yellow)
             policy_sender.should_send = mixer.policy_drives
+            policy_sender.keep_alive = keep_alive
             team = "yellow" if is_yellow else "blue"
             policies[is_yellow] = (
                 load_external_policy(parsed_args.policy_loader, dagger, team),
@@ -484,6 +488,3 @@ def team_control_process(wm: WorldModel):
                 if recorder:
                     recorder.add_event("episode_timeout")
                 restart_after_stoppage()
-
-        if recorder:
-            recorder.end_tick()  # writes the row opened for this tick, if any

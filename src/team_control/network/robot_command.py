@@ -13,6 +13,10 @@ Author: Emma
 
 import time
 
+# m/s. The SSL rules allow the ball 6.5 m/s, and one that still rolls towards the robot leaves it
+# up to 0.15 m/s faster than the command (measured in grSim).
+MAX_KICK_SPEED = 6.35
+
 
 class RobotCommand:
     """
@@ -23,7 +27,8 @@ class RobotCommand:
         vx (float): Velocity along the X-axis (m/s).
         vy (float): Velocity along the Y-axis (m/s).
         w (float): Angular velocity (rad/s).
-        kick (float): Kick speed in m/s (0 = no kick).
+        kick (float): Speed in m/s at which the ball leaves the robot (0 = no kick), never
+            above MAX_KICK_SPEED.
         dribble (int): Dribble flag (0 = off, 1 = on).
         time_origin (float): Original creation time of the packet.
         time_set (float): Timestamp when this RobotCommand object was instantiated.
@@ -59,7 +64,7 @@ class RobotCommand:
         self.vx: float = float(vx)
         self.vy: float = float(vy)
         self.w: float = float(w)
-        self.kick: float = float(kick)  # grSim takes the speed as a float; int() truncated 4.9 to 4
+        self.kick: float = min(max(float(kick), 0.0), MAX_KICK_SPEED)
         self.dribble: int = int(dribble)
         self.time_origin: float = float(time_origin)
 

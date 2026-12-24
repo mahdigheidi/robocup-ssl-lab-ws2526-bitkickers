@@ -6,8 +6,8 @@ from typing import Any, Optional
 import numpy as np
 
 from team_control.behavior.context import POSSESSION_THRESHOLD, EntityState, RobotContext
-from team_control.motion.obstacles.helpers import avoid_collision_robust, distance
-from team_control.network.robot_command import RobotCommand
+from team_control.motion.obstacles.helpers import distance
+from team_control.network.robot_command import MAX_KICK_SPEED, RobotCommand
 from team_control.network.ssl_sockets import GrSimSender
 from team_control.sim.ball_idle_spawner import BallIdleSpawner
 from team_control.utils.state_machine import State, StateMachine
@@ -27,8 +27,8 @@ INTERCEPT_MAX_SPEED = 4000
 
 # Passing alignment
 ALIGNMENT_THRESHOLD = 0.05  # radians (~3 degrees)
-KICK_POWER_MIN = 5  # grSim kick power units (for close range)
-KICK_POWER_MAX = 9  # grSim kick power units (for long range)
+KICK_POWER_MIN = 4.2  # m/s, speed at which the ball leaves the robot (for close range)
+KICK_POWER_MAX = MAX_KICK_SPEED  # m/s (for long range)
 KICK_DISTANCE_MIN = 2000  # mm - distance for minimum kick power
 KICK_DISTANCE_MAX = 8000  # mm - distance for maximum kick power
 
@@ -51,9 +51,12 @@ CENTER_BIAS_STRENGTH = 0.3  # How strongly to pull toward center (0-1)
 SEPARATION_BIAS_STRENGTH = 0.3  # How strongly to push away from teammate (0-1)
 MIN_SEPARATION_DISTANCE = 2000  # mm - ideal minimum distance between robots
 
+KICK_PUSH = 0.3  # m/s forward while kicking, so that the kicker really touches the ball
+
 # Shooting at goal
-SHOOTING_ALIGNMENT_THRESHOLD = 2  # radians (~2 degrees)
-SHOOTING_KICK_POWER = 10  # Maximum power
+SHOOTING_ALIGNMENT_THRESHOLD = 0.05  # radians (~3 degrees)
+SHOOTING_TURN_SPEED = 2.5  # rad/s, faster turns lose the ball from the dribbler
+SHOOTING_KICK_POWER = MAX_KICK_SPEED  # Maximum power
 
 
 # striker constraints
@@ -85,19 +88,9 @@ class ChasingBallState(State[RobotContext]):
 
         target_x, target_y = context.ball.position[:2]
 
-        # Avoid collision with other robots
-        obstacles = list(context.opponents.values()) + list(context.teammates.values())
-        target_x, target_y = avoid_collision_robust(
-            context.my_state.position[0],
-            context.my_state.position[1],
-            target_x,
-            target_y,
-            obstacles,
-        )
-
         if self.role_area is not None:
             target_x, target_y = self.role_area.project_to_legal_area(
-                context, target_x, target_y, is_goalie=self.is_goalie
+                context, target_x, target_y, is_goalie=self.is_goalie, for_kicker=True
             )
 
         # Prepare obstacles for movement
@@ -140,19 +133,9 @@ class ApproachingBallState(State[RobotContext]):
 
         target_x, target_y = context.ball.position[:2]
 
-        # Avoid collision with other robots
-        obstacles = list(context.opponents.values()) + list(context.teammates.values())
-        target_x, target_y = avoid_collision_robust(
-            context.my_state.position[0],
-            context.my_state.position[1],
-            target_x,
-            target_y,
-            obstacles,
-        )
-
         if self.role_area is not None:
             target_x, target_y = self.role_area.project_to_legal_area(
-                context, target_x, target_y, is_goalie=self.is_goalie
+                context, target_x, target_y, is_goalie=self.is_goalie, for_kicker=True
             )
 
         # Prepare obstacles for movement
@@ -349,7 +332,9 @@ class KickingState(State[RobotContext]):
             kick_power = KICK_POWER_MIN
 
         sender.send_command(
-            RobotCommand(robot_id=context.robot_id, vx=0, vy=0, w=0, kick=kick_power, dribble=0)
+            RobotCommand(
+                robot_id=context.robot_id, vx=KICK_PUSH, vy=0, w=0, kick=kick_power, dribble=0
+            )
         )
 
 
@@ -635,19 +620,9 @@ class PositioningState(State[RobotContext]):
                     )
                     tx, ty = target_pos[0], target_pos[1]
 
-                    # Avoid collision with other robots
-                    obstacles = list(context.opponents.values()) + list(context.teammates.values())
-                    tx, ty = avoid_collision_robust(
-                        context.my_state.position[0],
-                        context.my_state.position[1],
-                        tx,
-                        ty,
-                        obstacles,
-                    )
-
                     if self.role_area is not None:
                         tx, ty = self.role_area.project_to_legal_area(
-                            context, tx, ty, is_goalie=self.is_goalie
+                            context, tx, ty, is_goalie=self.is_goalie, for_kicker=True
                         )
 
                     # Prepare obstacles for movement
@@ -757,14 +732,10 @@ class InterceptingState(State[RobotContext]):
 
         tx, ty = interception_point[0], interception_point[1]
 
-        # Avoid collision with other robots
-        obstacles = list(context.opponents.values()) + list(context.teammates.values())
-        tx, ty = avoid_collision_robust(
-            context.my_state.position[0], context.my_state.position[1], tx, ty, obstacles
-        )
-
         if self.role_area is not None:
-            tx, ty = self.role_area.project_to_legal_area(context, tx, ty, is_goalie=self.is_goalie)
+            tx, ty = self.role_area.project_to_legal_area(
+                context, tx, ty, is_goalie=self.is_goalie, for_kicker=True
+            )
 
         # Prepare obstacles for movement
         static_obs = [tuple(o.position[:2]) for o in context.opponents.values()] + [
@@ -926,18 +897,18 @@ class AligningWithGoalState(State[RobotContext]):
         self.role_area = role_area
         self.is_goalie = is_goalie
         self.force_center = force_center
+        self._target: Optional[np.ndarray] = None  # the point in the goal we are turning to
 
     def handle_transition(self, context: RobotContext) -> Optional[type[State[RobotContext]]]:
         if not context.has_possession:
             return ApproachingBallForShotState
 
-        # Get goal target
-        # Note: spawner is not available in handle_transition, so we use a simpler check
-        goal_x = -4500 if context.is_yellow else 4500  # Approximate goal line
+        if self._target is None:  # not aimed yet
+            return None
 
         my_orientation = context.my_state.position[2]
-        dx = goal_x - context.my_state.position[0]
-        dy = 0 - context.my_state.position[1]  # Aim at center for transition check
+        dx = self._target[0] - context.my_state.position[0]
+        dy = self._target[1] - context.my_state.position[1]
         angle_to_goal = np.arctan2(dy, dx)
 
         angle_diff = angle_to_goal - my_orientation
@@ -954,10 +925,12 @@ class AligningWithGoalState(State[RobotContext]):
         spawner: BallIdleSpawner = kwargs["spawner"]
 
         target_pos = find_goal_target(context, spawner, force_center=self.force_center)
+        self._target = target_pos
 
         w = movement.face_towards(
             robot_pos=context.my_state.position,
             target=target_pos,
+            max_angular_speed=SHOOTING_TURN_SPEED,
             max_angular_acceleration=ALIGN_ANGULAR_ACCELERATION,
         )
 
@@ -994,7 +967,12 @@ class ShootingState(State[RobotContext]):
 
         sender.send_command(
             RobotCommand(
-                robot_id=context.robot_id, vx=0, vy=0, w=0, kick=SHOOTING_KICK_POWER, dribble=0
+                robot_id=context.robot_id,
+                vx=KICK_PUSH,
+                vy=0,
+                w=0,
+                kick=SHOOTING_KICK_POWER,
+                dribble=0,
             )
         )
 
@@ -1020,19 +998,9 @@ class ChasingBallForShotState(State[RobotContext]):
 
         target_x, target_y = context.ball.position[:2]
 
-        # Avoid collision with other robots
-        obstacles = list(context.opponents.values()) + list(context.teammates.values())
-        target_x, target_y = avoid_collision_robust(
-            context.my_state.position[0],
-            context.my_state.position[1],
-            target_x,
-            target_y,
-            obstacles,
-        )
-
         if self.role_area is not None:
             target_x, target_y = self.role_area.project_to_legal_area(
-                context, target_x, target_y, is_goalie=self.is_goalie
+                context, target_x, target_y, is_goalie=self.is_goalie, for_kicker=True
             )
 
         # Prepare obstacles for movement
@@ -1076,19 +1044,9 @@ class ApproachingBallForShotState(State[RobotContext]):
 
         target_x, target_y = context.ball.position[:2]
 
-        # Avoid collision with other robots
-        obstacles = list(context.opponents.values()) + list(context.teammates.values())
-        target_x, target_y = avoid_collision_robust(
-            context.my_state.position[0],
-            context.my_state.position[1],
-            target_x,
-            target_y,
-            obstacles,
-        )
-
         if self.role_area is not None:
             target_x, target_y = self.role_area.project_to_legal_area(
-                context, target_x, target_y, is_goalie=self.is_goalie
+                context, target_x, target_y, is_goalie=self.is_goalie, for_kicker=True
             )
 
         # Prepare obstacles for movement

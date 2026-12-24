@@ -31,6 +31,7 @@ import numpy as np
 
 from team_control.behavior.context import RobotContext, RoleArea
 from team_control.behavior.phases.ball_handling import (
+    KICK_PUSH,
     InterceptingState,
     PositioningState,
     calculate_receiver_position,
@@ -38,7 +39,7 @@ from team_control.behavior.phases.ball_handling import (
     should_intercept,
 )
 from team_control.motion.obstacles.helpers import ball_in_defense_area, check_possession
-from team_control.network.robot_command import RobotCommand
+from team_control.network.robot_command import MAX_KICK_SPEED, RobotCommand
 from team_control.utils.state_machine import State, StateMachine
 
 logger = logging.getLogger(__name__)
@@ -75,11 +76,9 @@ MAX_KICK_TURN_RATE = 1.0  # rad/s, only kick when (almost) no longer turning
 AIM_ERROR_AT_RECEIVER = 200.0  # mm, allowed miss at the receiver, sets the alignment tolerance
 AIM_TOLERANCE = (0.04, 0.15)  # rad
 ROLLING_DECELERATION = 0.7  # m/s^2, measured in grSim
-KICK_EFFICIENCY = (
-    0.62  # measured ball speed / commanded kick speed in grSim, for kicks off the dribbler
-)
+KICK_EFFICIENCY = 0.71  # the ball slides first and then rolls at 5/7 of the speed of the kick
 ARRIVAL_SPEED = 2.8  # m/s, ball speed when it reaches the receiver (faster balls bounce off)
-PASS_SPEED = (3.0, 6.5)  # m/s commanded, 6.5 is the SSL maximum
+PASS_SPEED = (3.0, MAX_KICK_SPEED)  # m/s, speed of the kick
 CLEAR_DEPTH = 4500.0  # mm from our goal line (midfield): where a clearance is aimed
 CLEAR_ARRIVAL_SPEED = 3.0  # m/s
 
@@ -338,9 +337,12 @@ class DistributionKickState(State[RobotContext]):
         return None
 
     def execute(self, context: RobotContext, **kwargs: Any) -> None:
-        speed = self.plan.kick.speed if self.plan.kick else 0.0
+        # Once the ball is gone, only wait: a kick command without a ball means nothing.
+        kicking = self.plan.kick is not None and context.has_possession
+        speed = self.plan.kick.speed if kicking else 0.0
+        push = KICK_PUSH if kicking else 0.0
         kwargs["sender"].send_command(
-            RobotCommand(context.robot_id, 0.0, 0.0, 0.0, kick=speed, dribble=0)
+            RobotCommand(context.robot_id, push, 0.0, 0.0, kick=speed, dribble=0)
         )
 
 

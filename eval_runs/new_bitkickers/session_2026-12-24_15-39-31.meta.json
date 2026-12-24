@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "created": "2026-12-24T15:39:31+0100",
+  "git": "A3-Submission-55-g0457e5c-dirty",
+  "row_format": "JSON Lines: frame_id, world_state, commands",
+  "units": {
+    "world_state.t": "s (wall clock, time.time())",
+    "pos": "mm, mm, rad (global field frame; ball has no angle)",
+    "commands.vx/vy": "m/s, robot frame (vx forward, vy left)",
+    "commands.w": "rad/s",
+    "commands.kick": "kick speed in m/s, 0 = no kick (no chip kicker)",
+    "commands.dribble": "0 = off, 1 = on",
+    "commands.t": "s, time the RobotCommand was created"
+  },
+  "sim_ip": "127.0.0.1",
+  "division": "B",
+  "teams": [
+    "yellow",
+    "blue"
+  ],
+  "ball_respawn": true,
+  "drill": null,
+  "episode_length": null,
+  "seed": null,
+  "yellow_policy": null,
+  "blue_policy": null,
+  "action_noise": null,
+  "dagger_policy": null,
+  "beta": null
+}

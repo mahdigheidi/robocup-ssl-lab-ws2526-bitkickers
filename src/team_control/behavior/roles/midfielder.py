@@ -26,8 +26,8 @@ from team_control.utils.state_machine import StateMachine
 MIDFIELDER_AREA = RoleArea(
     x_min=-1500.0,
     x_max=1500.0,
-    y_min=-2900.0,
-    y_max=2900.0,
+    y_min=-3000.0,
+    y_max=3000.0,
 )
 
 ROLE_AREA = MIDFIELDER_AREA

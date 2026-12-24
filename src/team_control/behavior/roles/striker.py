@@ -24,8 +24,8 @@ GOALIE_HOLD_TIME = 1.0
 STRIKER_AREA = RoleArea(
     x_min=-4500.0,
     x_max=-1500.0,
-    y_min=-2900.0,
-    y_max=2900.0,
+    y_min=-3000.0,
+    y_max=3000.0,
     defense_x=-3450.0,  # goal box edge
     defense_y_half=1050.0,
 )

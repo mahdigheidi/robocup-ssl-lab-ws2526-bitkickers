@@ -65,7 +65,7 @@ class GrSimRobotCommands:
             vx (float): Velocity in X direction.
             vy (float): Velocity in Y direction.
             w (float): Angular velocity.
-            k (int): Kicking velocity (0 - 10)
+            k (float): Kick speed in m/s (0 = no kick).
             d (bool): Dribble flag.
 
         Returns:
@@ -73,7 +73,7 @@ class GrSimRobotCommands:
         """
         robot_id = int(robot_id)
         vx, vy, w = float(vx), float(vy), float(w)
-        k, d = int(k), bool(d)
+        k, d = float(k), bool(d)  # grSim takes the speed as a float: int() cut 6.5 to 6
 
         grsim_robot_command = grSim_Commands_pb2.grSim_Robot_Command(
             id=robot_id,
