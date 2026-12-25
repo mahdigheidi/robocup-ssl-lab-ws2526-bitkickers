@@ -25,6 +25,10 @@ type : multicast UDP
 group : 224.5.23.2
 port : 10020
 
+Several matches on one computer: `python -m team_control 127.0.0.1 --ball --match 2` uses ports that are 10 higher
+per match (vision 10040, commands 20031), see [ports.py](/src/team_control/network/ports.py). The grSim of that match
+needs the same ports in its settings, and `127.0.0.1` as vision address, so that the data stays in the computer.
+
 ---
 Vision Tracker Multicast 
 group : 224.5.23.2 

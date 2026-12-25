@@ -1,6 +1,9 @@
+from __future__ import annotations
+
 import math
 import socket
 
+from team_control.network.ports import match_ports
 from team_control.network.proto2 import grSim_Packet_pb2, grSim_Replacement_pb2
 
 
@@ -11,7 +14,7 @@ def send_robot_to_grsim(
     y: float,
     orientation: float = 0.0,
     address: str = "127.0.0.1",
-    port: int = 20011,
+    port: int | None = None,
 ):
     """
     Spawn or move a robot in grSim to position (x, y) with given velocity and orientation.
@@ -24,7 +27,7 @@ def send_robot_to_grsim(
         vx, vy (float): Linear velocity (mm/s or m/s depending on grSim setup).
         vtheta (float): Angular velocity (rad/s).
         address (str): UDP address for grSim.
-        port (int): UDP port for grSim (default 20011).
+        port (int): UDP port of grSim (default: the one of this match, see network/ports.py).
     """
     # change the coordinates to meters
     x = x / 1000
@@ -49,7 +52,7 @@ def send_robot_to_grsim(
     # Serialize to bytes and send via UDP
     data = packet.SerializeToString()
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    sock.sendto(data, (address, port))
+    sock.sendto(data, (address, port or match_ports().command))
     sock.close()
 
 

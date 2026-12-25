@@ -1,9 +1,10 @@
 import socket
 
+from team_control.network.ports import match_ports
 from team_control.network.proto2 import grSim_Packet_pb2, grSim_Replacement_pb2
 
 
-def send_ball_to_grsim(x, y, vx, vy, address="127.0.0.1", port=20011):
+def send_ball_to_grsim(x, y, vx, vy, address="127.0.0.1", port=None):
     """
     Spawn or move the ball in grSim to position (x, y)
     with velocity (vx, vy).
@@ -13,6 +14,7 @@ def send_ball_to_grsim(x, y, vx, vy, address="127.0.0.1", port=20011):
         y (float): Y position in m.
         vx (float): Velocity in X direction in m/s.
         vy (float): Velocity in Y direction in m/s.
+        port (int): UDP port of grSim (default: the one of this match, see network/ports.py).
     """
 
     # Create the BallReplacement message
@@ -35,7 +37,7 @@ def send_ball_to_grsim(x, y, vx, vy, address="127.0.0.1", port=20011):
 
     # Send via UDP
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    sock.sendto(data, (address, port))
+    sock.sendto(data, (address, port or match_ports().command))
     sock.close()
 
     print(f"Ball sent to grSim: pos=({x:.2f}, {y:.2f}) vel=({vx:.2f}, {vy:.2f})")

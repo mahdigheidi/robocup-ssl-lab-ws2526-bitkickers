@@ -22,6 +22,7 @@ from team_control.behavior.roles.midfielder import Midfielder
 from team_control.behavior.roles.striker import Striker
 from team_control.data.action_noise import ActionNoise, DaggerMixer, NoiseConfig
 from team_control.data.recorder import DatasetRecorder
+from team_control.network.ports import add_match_argument, match_ports
 from team_control.network.ssl_sockets import GrSimSender, KeepAlive
 from team_control.sim.ball_spawner import BallSpawner
 from team_control.sim.drills import CHOICES as DRILL_CHOICES
@@ -30,7 +31,6 @@ from team_control.sim.send_ball_grsim import send_ball_to_grsim
 from team_control.world.model import WorldModel
 
 SIM_IP = "127.0.0.1"
-CMD_LISTEN_PORT = 20011
 DIVISION = "B"
 
 
@@ -74,6 +74,7 @@ def team_control_process(wm: WorldModel):
 
     parser = ArgumentParser()
     parser.add_argument("ip", type=str, nargs="?", default="192.168.178.2", help="grSim IP address")
+    add_match_argument(parser)  # already used in __main__, before this process started
     parser.add_argument("--yellow", action="store_true", help="Control only yellow team")
     parser.add_argument("--blue", action="store_true", help="Control only blue team")
     parser.add_argument(
@@ -190,7 +191,8 @@ def team_control_process(wm: WorldModel):
         print(f"Starting YELLOW team ({parsed_args.yellow_policy or 'scripted'})...")
     if run_blue:
         print(f"Starting BLUE team ({parsed_args.blue_policy or 'scripted'})...")
-    print(f"Sim IP: {SIM_IP}")
+    command_port = match_ports().command
+    print(f"Sim IP: {SIM_IP}, command port {command_port}")
 
     print("------------------------------------")
 
@@ -200,12 +202,12 @@ def team_control_process(wm: WorldModel):
 
     sender = GrSimSender(
         ip=SIM_IP,
-        port=CMD_LISTEN_PORT,
+        port=command_port,
         is_yellow=True,
     )
     blue_sender = GrSimSender(
         ip=SIM_IP,
-        port=CMD_LISTEN_PORT,
+        port=command_port,
         is_yellow=False,
     )
     keep_alive = KeepAlive()  # grSim needs commands at a steady rate, however long a round takes
@@ -264,7 +266,7 @@ def team_control_process(wm: WorldModel):
         mixer = DaggerMixer(parsed_args.beta, random.Random(rng.random()))
         sender.should_send = blue_sender.should_send = mixer.scripted_drives
         for is_yellow in (True, False):
-            policy_sender = GrSimSender(ip=SIM_IP, port=CMD_LISTEN_PORT, is_yellow=is_yellow)
+            policy_sender = GrSimSender(ip=SIM_IP, port=command_port, is_yellow=is_yellow)
             policy_sender.should_send = mixer.policy_drives
             policy_sender.keep_alive = keep_alive
             team = "yellow" if is_yellow else "blue"

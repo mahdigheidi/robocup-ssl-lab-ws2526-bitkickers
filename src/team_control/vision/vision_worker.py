@@ -1,5 +1,6 @@
 from multiprocessing import Process, Queue
 
+from team_control.network.ports import match_label
 from team_control.network.ssl_sockets import Vision
 from team_control.utils.logger import LogSaver
 from team_control.vision.field import GeometryData
@@ -55,7 +56,7 @@ class VisionProcess:
 
 
 def vision_worker(output_q: Queue, use_grSim: bool = True, vision_port=10006):
-    logs = LogSaver()
+    logs = LogSaver(id=match_label())
     v = VisionProcess(output_q, logs, use_grSim, vision_port)
     v.run()
 

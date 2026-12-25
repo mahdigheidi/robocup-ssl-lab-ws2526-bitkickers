@@ -17,9 +17,11 @@ Queues:
     - gc_q: Placeholder queue for game controller events (currently unused).
 """
 
+from argparse import ArgumentParser
 from multiprocessing import Process, Queue
 
 from team_control.behavior.team import team_control_process
+from team_control.network.ports import add_match_argument, match_ports, use_match
 from team_control.vision.vision_worker import vision_worker
 from team_control.world.model_manager import WorldModelManager
 from team_control.world.model_runner import wm_runner
@@ -45,8 +47,13 @@ def main():
         - This setup is currently configured for simulation (use_sim=True).
         - Ports and other parameters can be adjusted as needed.
     """
+    # The match decides the ports. The other arguments are read in team_control_process.
+    parser = ArgumentParser(add_help=False, allow_abbrev=False)
+    add_match_argument(parser)
+    use_match(parser.parse_known_args()[0].match)
+
     # Simulation parameters
-    vision_port = 10020
+    vision_port = match_ports().vision
 
     # Queues for inter-process communication
     vision_q = Queue()

@@ -1,6 +1,7 @@
 from multiprocessing import Queue
 from queue import Empty
 
+from team_control.network.ports import match_label
 from team_control.utils.logger import LogSaver
 from team_control.vision.field import GeometryData
 from team_control.vision.frame import Frame
@@ -10,7 +11,7 @@ GC_PERIOD = 0.01  # s, look for game controller packets at least this often
 
 
 def wm_runner(wm: WorldModel, vision_q: Queue, gc_q: Queue, interval: int = 5):
-    logs = LogSaver()
+    logs = LogSaver(id=match_label())
     while True:
         try:
             try:
