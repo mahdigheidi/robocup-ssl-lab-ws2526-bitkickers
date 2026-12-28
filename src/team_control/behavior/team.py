@@ -29,8 +29,9 @@ from team_control.sim.ball_spawner import BallSpawner
 from team_control.sim.drills import CHOICES as DRILL_CHOICES
 from team_control.sim.drills import Start, sample_start
 from team_control.sim.progress import ProgressWatch
-from team_control.sim.restart import free_place
+from team_control.sim.restart import free_place, stand_in_field
 from team_control.sim.send_ball_grsim import send_ball_to_grsim
+from team_control.sim.spawn_robot import send_robots_to_grsim
 from team_control.world.model import WorldModel
 
 SIM_IP = "127.0.0.1"
@@ -44,8 +45,17 @@ POLICY_RESEND_PERIOD = 1 / 60  # s, resend a policy team's last commands between
 RELEASE_TIME = 0.05  # s until all robots have let go of the ball (three steps of grSim)
 
 
-def spawn_ball_randomly_in_the_middle(rng: random.Random, world_state: WorldState):
-    x, y = free_place(rng, [robot.position for robot in world_state.robots.values()])
+def restart_in_the_middle(rng: random.Random, world_state: WorldState):
+    """Stop all robots where they are and put the ball near the middle.
+
+    Without this, robots get lost for good: one that tips over at the wall is put back on its wheels
+    outside of it by grSim, and after a tussle for the ball a robot can spin at 17 rad/s until it is
+    put in place again. In matches of many hours, more and more robots dropped out like this.
+    """
+    robots = world_state.robots
+    places = stand_in_field([robot.position for robot in robots.values()])
+    send_robots_to_grsim(dict(zip(robots, places, strict=True)))
+    x, y = free_place(rng, places)
     send_ball_to_grsim(x / 1000, y / 1000, 0, 0)
     time.sleep(0.1)
 
@@ -392,7 +402,7 @@ def team_control_process(wm: WorldModel):
             episode_length = parsed_args.episode_length or start.episode_length
             start_event = f"start_{start.drill}"
         elif run_ball:
-            spawn_ball_randomly_in_the_middle(rng, world_state)
+            restart_in_the_middle(rng, world_state)
         episode_start = time.time()
         if progress:
             progress.restart()

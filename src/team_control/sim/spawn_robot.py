@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 import socket
+from collections.abc import Mapping, Sequence
 
 from team_control.network.ports import match_ports
 from team_control.network.proto2 import grSim_Packet_pb2, grSim_Replacement_pb2
@@ -29,21 +30,31 @@ def send_robot_to_grsim(
         address (str): UDP address for grSim.
         port (int): UDP port of grSim (default: the one of this match, see network/ports.py).
     """
-    # change the coordinates to meters
-    x = x / 1000
-    y = y / 1000
+    send_robots_to_grsim({(team_yellow, robot_id): (x, y, orientation)}, address, port)
 
-    # Create the RobotReplacement message
-    robot = grSim_Replacement_pb2.grSim_RobotReplacement()
-    robot.id = robot_id
-    robot.yellowteam = team_yellow
-    robot.x = x
-    robot.y = y
-    robot.dir = math.degrees(orientation)  # grSim expects degrees here, not radians
 
-    # Wrap inside a Replacement message
+def send_robots_to_grsim(
+    places: Mapping[tuple[bool, int], Sequence[float]],
+    address: str = "127.0.0.1",
+    port: int | None = None,
+):
+    """
+    Put several robots in place at the same moment, so that they cannot hit each other on the way.
+    They then stand still on their wheels.
+
+    Args:
+        places: (yellow team?, robot ID) -> x and y in mm, orientation in radians.
+        address (str): UDP address for grSim.
+        port (int): UDP port of grSim (default: the one of this match, see network/ports.py).
+    """
     replacement = grSim_Replacement_pb2.grSim_Replacement()
-    replacement.robots.append(robot)
+    for (team_yellow, robot_id), (x, y, orientation) in places.items():
+        robot = replacement.robots.add()
+        robot.id = robot_id
+        robot.yellowteam = team_yellow
+        robot.x = x / 1000  # m
+        robot.y = y / 1000
+        robot.dir = math.degrees(orientation)  # grSim expects degrees here, not radians
 
     # Create the top-level Packet
     packet = grSim_Packet_pb2.grSim_Packet()
