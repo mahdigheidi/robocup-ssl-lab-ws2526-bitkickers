@@ -13,7 +13,8 @@ in the robot's dynamics).
 DAgger (Ross et al., 2011): a trained policy drives, and the scripted team only
 computes what it would do in the same situation; that command is recorded as
 the label. DaggerMixer decides per robot who actually drives (the scripted
-team with probability beta), switching about once a second.
+team with probability beta), switching about once a second. If the policy
+drives only one team, the scripted roles always drive the other one.
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ from __future__ import annotations
 import math
 import random
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import asdict, dataclass
 
 from team_control.network.robot_command import RobotCommand
@@ -102,9 +103,11 @@ class DaggerMixer:
         rng: random.Random | None = None,
         switch_period: float = 1.0,
         clock: Callable[[], float] = time.time,
+        teams: Collection[bool] = (True, False),
     ):
         if not 0.0 <= beta <= 1.0:
             raise ValueError(f"beta must be in [0, 1], got {beta}")
+        self.teams = teams  # is_yellow of the teams that the policy drives
         self.beta = beta
         self.rng = rng or random.Random()
         self.switch_period = switch_period
@@ -114,6 +117,8 @@ class DaggerMixer:
         ] = {}  # key -> (next switch, scripted?)
 
     def scripted_drives(self, is_yellow: bool, robot_id: int) -> bool:
+        if is_yellow not in self.teams:
+            return True
         now = self.clock()
         key = (is_yellow, robot_id)
         state = self._state.get(key)

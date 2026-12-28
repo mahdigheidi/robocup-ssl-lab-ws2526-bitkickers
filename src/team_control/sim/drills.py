@@ -20,6 +20,12 @@ both teams get the same coverage):
 - possession:   one robot (the goalie included) has the ball at its dribbler,
                 everyone else is spread over the field. Covers passing and shooting.
 - mixed:        one of the drills above at random each episode (MIXED_WEIGHTS).
+- keeper_away:  one goalie is somewhere on the field, sometimes with the ball. Covers the
+                way back to its goal, which it never needs in the drills above.
+- attack:       a robot has the ball in the other half, a teammate is near it, and two
+                opponents stand between the ball and their goal. Covers support and passes.
+- mixed_rl:     like mixed, with keeper_away and attack (MIXED_RL_WEIGHTS), for training by
+                reinforcement learning.
 
 Positions are in mm and orientations in rad (team_control's field frame); ball
 velocities in m/s. Only the goalies (robot ID 0) are ever placed inside a defence area.
@@ -76,13 +82,35 @@ ATTACKER_HALF_WIDTH = 1300.0  # mm
 BALL_AT_DRIBBLER = 105.0  # mm from the robot centre (possession is < 120 mm in team_control)
 GOALIE_WITH_BALL_DEPTH = (250.0, 800.0)  # mm, a goalie with the ball stands inside its defence area
 GOALIE_WITH_BALL_HALF_WIDTH = 700.0  # mm
+# keeper_away
+KEEPER_HAS_BALL_PROBABILITY = 0.4
+# attack (depth: distance from the goal line that is attacked)
+ATTACK_DEPTH = (2300.0, 4200.0)  # mm, the robot with the ball
+ATTACK_HALF_WIDTH = 2000.0  # mm
+SUPPORT_DISTANCE = (800.0, 2500.0)  # mm, from a teammate to the ball
+COVER_DISTANCE = (450.0, 1800.0)  # mm, from the ball to an opponent on the way to the goal
+COVER_WIDTH = 500.0  # mm, at most so far beside that way
 
 # Seconds until an episode is restarted without a stoppage (--episode-length overrides).
 # A drill's situation is over after a few seconds; normal play (random) runs until a
 # goal or ball out when chosen on its own, and for MIXED_RANDOM_LENGTH inside mixed.
-EPISODE_LENGTH = {"shots": 6.0, "defense_area": 8.0, "possession": 8.0}
+EPISODE_LENGTH = {
+    "shots": 6.0,
+    "defense_area": 8.0,
+    "possession": 8.0,
+    "keeper_away": 10.0,
+    "attack": 8.0,
+}
 MIXED_RANDOM_LENGTH = 15.0
 MIXED_WEIGHTS = {"random": 0.25, "shots": 0.35, "defense_area": 0.2, "possession": 0.2}
+MIXED_RL_WEIGHTS = {
+    "random": 0.2,
+    "shots": 0.25,
+    "defense_area": 0.1,
+    "possession": 0.15,
+    "keeper_away": 0.1,
+    "attack": 0.2,
+}
 
 Pose = tuple[float, float, float]  # x (mm), y (mm), orientation (rad)
 Ball = tuple[float, float, float, float]  # x (mm), y (mm), vx (m/s), vy (m/s)
@@ -93,7 +121,7 @@ Key = tuple[bool, int]  # (is_yellow, robot_id)
 class Start:
     """The start of one episode."""
 
-    drill: str  # the drill actually used (never "mixed")
+    drill: str  # the drill actually used (never a mix)
     poses: dict[Key, Pose]
     ball: Ball
     episode_length: float | None  # default seconds until a restart; None = only on a stoppage
@@ -270,6 +298,11 @@ def _defense_area(rng: random.Random, robots: list[Key], ydpx: bool):
     return _place_rest(rng, robots, poses, taken, ydpx), ball
 
 
+def _at_dribbler(pose: Pose) -> tuple[float, float]:
+    x, y, theta = pose
+    return x + BALL_AT_DRIBBLER * math.cos(theta), y + BALL_AT_DRIBBLER * math.sin(theta)
+
+
 def _possession(rng: random.Random, robots: list[Key], ydpx: bool):
     team = _pick_team(rng, robots)
     owner = rng.choice(sorted(k for k in robots if k[0] == team) or [(team, GOALIE_ID)])
@@ -281,7 +314,7 @@ def _possession(rng: random.Random, robots: list[Key], ydpx: bool):
         else:
             x, y = _anywhere(rng)
             theta = rng.uniform(-math.pi, math.pi)
-        bx, by = x + BALL_AT_DRIBBLER * math.cos(theta), y + BALL_AT_DRIBBLER * math.sin(theta)
+        bx, by = _at_dribbler((x, y, theta))
         ball_ok = in_field(bx, by) and (owner[1] == GOALIE_ID or not in_defense_area(bx, by))
         if ball_ok:
             break
@@ -289,13 +322,78 @@ def _possession(rng: random.Random, robots: list[Key], ydpx: bool):
     return _place_rest(rng, robots, poses, [(x, y), (bx, by)], ydpx), (bx, by, 0.0, 0.0)
 
 
+def _keeper_away(rng: random.Random, robots: list[Key], ydpx: bool):
+    keeper = (_pick_team(rng, robots, need_goalie=True), GOALIE_ID)
+    poses, ball = _random(rng, robots, ydpx)
+    if keeper not in robots:
+        return poses, ball
+    others = {key: pose for key, pose in poses.items() if key != keeper}
+    has_ball = rng.random() < KEEPER_HAS_BALL_PROBABILITY
+    taken = [pose[:2] for pose in others.values()] + ([] if has_ball else [ball[:2]])
+    for _ in range(MAX_TRIES):
+        pose = (
+            *_free(partial(_anywhere, rng), taken, MIN_SEPARATION),
+            rng.uniform(-math.pi, math.pi),
+        )
+        bx, by = _at_dribbler(pose)
+        if not has_ball or (in_field(bx, by) and not in_defense_area(bx, by)):
+            break
+    return {**others, keeper: pose}, ((bx, by, 0.0, 0.0) if has_ball else ball)
+
+
+def _attack(rng: random.Random, robots: list[Key], ydpx: bool):
+    team = _pick_team(rng, robots)
+    side = -_goal_side(team, ydpx)  # the goal that is attacked is at x = side * FIELD_HALF_LENGTH
+    goal = (side * FIELD_HALF_LENGTH, 0.0)
+    attackers, defenders = _field_players(robots, team), _field_players(robots, not team)
+    rng.shuffle(attackers)
+    rng.shuffle(defenders)
+    for _ in range(MAX_TRIES):
+        x, y = _in_front_of_goal(rng, side, ATTACK_DEPTH, ATTACK_HALF_WIDTH)
+        theta = math.atan2(goal[1] - y, goal[0] - x) + rng.uniform(-math.pi / 3, math.pi / 3)
+        bx, by = _at_dribbler((x, y, theta))
+        if in_field(bx, by) and not in_defense_area(bx, by, ROBOT_RADIUS):
+            break
+    to_goal = math.atan2(goal[1] - by, goal[0] - bx)
+    poses: dict[Key, Pose] = {attackers[0]: (x, y, theta)} if attackers else {}
+    taken = [(x, y), (bx, by)]
+
+    def near_ball() -> tuple[float, float]:
+        for _ in range(MAX_TRIES):
+            distance, angle = rng.uniform(*SUPPORT_DISTANCE), rng.uniform(-math.pi, math.pi)
+            px, py = bx + distance * math.cos(angle), by + distance * math.sin(angle)
+            if in_field(px, py) and not in_defense_area(px, py, ROBOT_RADIUS):
+                return px, py
+        return _anywhere(rng)
+
+    def in_the_way() -> tuple[float, float]:
+        for _ in range(MAX_TRIES):
+            distance, beside = rng.uniform(*COVER_DISTANCE), rng.uniform(-COVER_WIDTH, COVER_WIDTH)
+            px = bx + distance * math.cos(to_goal) - beside * math.sin(to_goal)
+            py = by + distance * math.sin(to_goal) + beside * math.cos(to_goal)
+            if in_field(px, py) and not in_defense_area(px, py, ROBOT_RADIUS):
+                return px, py
+        return _anywhere(rng)
+
+    for key, sample in [(k, near_ball) for k in attackers[1:2]] + [
+        (k, in_the_way) for k in defenders[:2]
+    ]:
+        px, py = _free(sample, taken, MIN_SEPARATION)
+        taken.append((px, py))
+        poses[key] = (px, py, math.atan2(by - py, bx - px))  # facing the ball
+    return _place_rest(rng, robots, poses, taken, ydpx), (bx, by, 0.0, 0.0)
+
+
 DRILLS: dict[str, Callable] = {
     "random": _random,
     "shots": _shots,
     "defense_area": _defense_area,
     "possession": _possession,
+    "keeper_away": _keeper_away,
+    "attack": _attack,
 }
-CHOICES = (*DRILLS, "mixed")
+MIXES = {"mixed": MIXED_WEIGHTS, "mixed_rl": MIXED_RL_WEIGHTS}
+CHOICES = (*DRILLS, *MIXES)
 
 
 def sample_start(
@@ -307,13 +405,13 @@ def sample_start(
     """Poses for the given (is_yellow, robot_id) robots and the ball, for one episode of `drill`."""
     robots = sorted(set(robots))
     name = drill
-    if drill == "mixed":
-        name = rng.choices(list(MIXED_WEIGHTS), weights=list(MIXED_WEIGHTS.values()))[0]
+    if drill in MIXES:
+        name = rng.choices(list(MIXES[drill]), weights=list(MIXES[drill].values()))[0]
     elif drill not in DRILLS:
         raise ValueError(f"unknown drill {drill!r}, choose from {CHOICES}")
     poses, ball = DRILLS[name](rng, robots, yellow_defends_positive_x)
     if name == "random":
-        length = MIXED_RANDOM_LENGTH if drill == "mixed" else None
+        length = MIXED_RANDOM_LENGTH if drill in MIXES else None
     else:
         length = EPISODE_LENGTH[name]
     return Start(name, poses, ball, length)

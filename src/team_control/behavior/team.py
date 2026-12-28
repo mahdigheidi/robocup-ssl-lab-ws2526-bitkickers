@@ -23,10 +23,13 @@ from team_control.behavior.roles.striker import Striker
 from team_control.data.action_noise import ActionNoise, DaggerMixer, NoiseConfig
 from team_control.data.recorder import DatasetRecorder
 from team_control.network.ports import add_match_argument, match_ports
+from team_control.network.robot_command import RobotCommand
 from team_control.network.ssl_sockets import GrSimSender, KeepAlive
 from team_control.sim.ball_spawner import BallSpawner
 from team_control.sim.drills import CHOICES as DRILL_CHOICES
 from team_control.sim.drills import Start, sample_start
+from team_control.sim.progress import ProgressWatch
+from team_control.sim.restart import free_place
 from team_control.sim.send_ball_grsim import send_ball_to_grsim
 from team_control.world.model import WorldModel
 
@@ -38,12 +41,12 @@ YELLOW_GOAL = np.array([4500.0, 0.0])
 
 BLUE_GOAL = np.array([-4500.0, 0.0])
 POLICY_RESEND_PERIOD = 1 / 60  # s, resend a policy team's last commands between world states
+RELEASE_TIME = 0.05  # s until all robots have let go of the ball (three steps of grSim)
 
 
-def spawn_ball_randomly_in_the_middle():
-    x = random.uniform(-0.5, 0.5)
-    y = random.uniform(-0.5, 0.5)
-    send_ball_to_grsim(x, y, 0, 0)
+def spawn_ball_randomly_in_the_middle(rng: random.Random, world_state: WorldState):
+    x, y = free_place(rng, [robot.position for robot in world_state.robots.values()])
+    send_ball_to_grsim(x / 1000, y / 1000, 0, 0)
     time.sleep(0.1)
 
 
@@ -113,6 +116,14 @@ def team_control_process(wm: WorldModel):
         "ball out (default: per drill, 6-8 s; none for normal play)",
     )
     parser.add_argument(
+        "--no-progress",
+        type=float,
+        default=None,
+        metavar="SECONDS",
+        help="With --ball: restart (as after a stoppage) when the ball stays at one place or in one "
+        "defence area for SECONDS. The rules of division B allow 10 (default: never)",
+    )
+    parser.add_argument(
         "--yellow-policy",
         metavar="CHECKPOINT",
         help="Drive yellow with a trained policy, not the scripted roles",
@@ -139,6 +150,13 @@ def team_control_process(wm: WorldModel):
         metavar="CHECKPOINT",
         help="DAgger recording: this policy drives both teams while the scripted roles only "
         "compute their commands, which are recorded as labels (use with --record)",
+    )
+    parser.add_argument(
+        "--dagger-team",
+        choices=("yellow", "blue", "both"),
+        default="both",
+        help="With --dagger-policy: the team that the policy drives (default both). The other one "
+        "is driven by its scripted roles, whose commands are recorded as always",
     )
     parser.add_argument(
         "--beta",
@@ -227,6 +245,7 @@ def team_control_process(wm: WorldModel):
                 "ball_respawn": run_ball,
                 "drill": drill,
                 "episode_length": parsed_args.episode_length,
+                "no_progress": parsed_args.no_progress,
                 "seed": parsed_args.seed,
                 # a session with a policy-driven team is NOT expert data for cloning
                 "yellow_policy": parsed_args.yellow_policy,
@@ -236,6 +255,7 @@ def team_control_process(wm: WorldModel):
                 # DAgger: the policy drove (the scripted team with probability beta),
                 # the recorded commands are the scripted team's labels
                 "dagger_policy": dagger,
+                "dagger_team": parsed_args.dagger_team if dagger else None,
                 "beta": parsed_args.beta if dagger else None,
             },
         )
@@ -263,18 +283,26 @@ def team_control_process(wm: WorldModel):
     if dagger:
         # The scripted senders record their commands (the labels) but only execute them
         # while the scripted team drives; the policy's senders record nothing.
-        mixer = DaggerMixer(parsed_args.beta, random.Random(rng.random()))
+        dagger_teams = [t for t in ("yellow", "blue") if parsed_args.dagger_team in (t, "both")]
+        mixer = DaggerMixer(
+            parsed_args.beta,
+            random.Random(rng.random()),
+            teams={t == "yellow" for t in dagger_teams},
+        )
         sender.should_send = blue_sender.should_send = mixer.scripted_drives
-        for is_yellow in (True, False):
+        for team in dagger_teams:
+            is_yellow = team == "yellow"
             policy_sender = GrSimSender(ip=SIM_IP, port=command_port, is_yellow=is_yellow)
             policy_sender.should_send = mixer.policy_drives
             policy_sender.keep_alive = keep_alive
-            team = "yellow" if is_yellow else "blue"
             policies[is_yellow] = (
                 load_external_policy(parsed_args.policy_loader, dagger, team),
                 policy_sender,
             )
-        print(f"DAgger: {dagger} drives, scripted roles label (beta {parsed_args.beta})")
+        print(
+            f"DAgger: {dagger} drives {' and '.join(dagger_teams)}, scripted roles label "
+            f"(beta {parsed_args.beta})"
+        )
     policy_commands: dict[bool, dict] = {is_yellow: {} for is_yellow in policies}
     last_policy_send = 0.0
 
@@ -342,20 +370,38 @@ def team_control_process(wm: WorldModel):
     episode_start = time.time()
     episode_length = parsed_args.episode_length
     start_event: str | None = None  # recorded on the first row of the next episode
+    progress = ProgressWatch(parsed_args.no_progress) if parsed_args.no_progress else None
+
+    def release_ball() -> None:
+        """Stop all robots, also their dribblers. grSim ties a dribbled ball to the robot. Put somewhere
+        else like that, it would shoot away with up to 100 m/s, sometimes even through a goal."""
+        for is_yellow, team, team_sender in (
+            (True, robots, sender),
+            (False, blue_robots, blue_sender),
+        ):
+            for rid in team:
+                keep_alive.send(team_sender, is_yellow, RobotCommand(rid), use_team_color=True)
+        time.sleep(RELEASE_TIME)
 
     def start_episode() -> None:
         """Teleport into the next drill (or just reset the ball) and restart the clock."""
         nonlocal episode_start, episode_length, start_event
+        release_ball()
         if drill:
             start = place_for_drill(rng, drill, [robots, blue_robots])
             episode_length = parsed_args.episode_length or start.episode_length
             start_event = f"start_{start.drill}"
         elif run_ball:
-            spawn_ball_randomly_in_the_middle()
+            spawn_ball_randomly_in_the_middle(rng, world_state)
         episode_start = time.time()
+        if progress:
+            progress.restart()
 
-    def restart_after_stoppage() -> None:
-        """New episode after a goal, ball out or timeout."""
+    def restart_after_stoppage(why: str) -> None:
+        """New episode after a goal, ball out, timeout, no progress or a policy's request."""
+        for policy, _ in policies.values():
+            if hasattr(policy, "stoppage"):  # a learning policy wants to know why
+                policy.stoppage(why)
         start_episode()
         for policy, _ in policies.values():
             if hasattr(policy, "reset"):
@@ -402,7 +448,7 @@ def team_control_process(wm: WorldModel):
             last_policy_send = now
             # A learning policy (ssl_learning.rl) asks for a fresh episode after a training update
             if run_ball and any(getattr(p, "wants_restart", False) for p, _ in policies.values()):
-                restart_after_stoppage()
+                restart_after_stoppage("wants_restart")
 
             for rid, robo in robots.items():
                 try:
@@ -420,26 +466,28 @@ def team_control_process(wm: WorldModel):
 
         # Execute behaviors
 
-        # A robot missing from vision right now (off the field, occluded, frame not
-        # merged yet) gets no command this time instead of crashing the team.
-        for rid, robo in robots.items():
-            if (True not in policies or mixer is not None) and world_state.get_robot_state(
-                rid, is_yellow=True
-            ) is not None:
-                robo.execute_behavior(
-                    world_state=world_state,
-                    sender=sender,
-                    spawner=spawner,
-                )
-        for rid, robo in blue_robots.items():
-            if (False not in policies or mixer is not None) and world_state.get_robot_state(
-                rid, is_yellow=False
-            ) is not None:
-                robo.execute_behavior(
-                    world_state=world_state,
-                    sender=blue_sender,
-                    spawner=spawner,
-                )
+        # While a learning policy waits for its next update (ssl_learning.rl), its robots stand
+        # still. The whole game waits then, or the other team would play against nobody.
+        waiting = any(getattr(p, "waiting", False) for p, _ in policies.values())
+        for is_yellow, team, team_sender in (
+            (True, robots, sender),
+            (False, blue_robots, blue_sender),
+        ):
+            if is_yellow in policies and mixer is None:
+                continue
+            for rid, robo in team.items():
+                # A robot missing from vision right now (off the field, occluded, frame not
+                # merged yet) gets no command this time instead of crashing the team.
+                if world_state.get_robot_state(rid, is_yellow=is_yellow) is None:
+                    continue
+                if not waiting:
+                    robo.execute_behavior(
+                        world_state=world_state,
+                        sender=team_sender,
+                        spawner=spawner,
+                    )
+                elif new_tick:
+                    team_sender.send_command(RobotCommand(rid))
         # policy teams act once per world state; keep their last commands alive in between
         if policies and time.time() - last_policy_send > POLICY_RESEND_PERIOD:
             for is_yellow, (_, team_sender) in policies.items():
@@ -468,7 +516,7 @@ def team_control_process(wm: WorldModel):
                 if recorder:
                     recorder.add_event("goal_blue")
                 if run_ball:
-                    restart_after_stoppage()
+                    restart_after_stoppage("goal_blue")
 
             elif new_goal and yellow_scored:
                 goal_count_yellow += 1
@@ -478,15 +526,20 @@ def team_control_process(wm: WorldModel):
                 if recorder:
                     recorder.add_event("goal_yellow")
                 if run_ball:
-                    restart_after_stoppage()
+                    restart_after_stoppage("goal_yellow")
 
             elif not ball_was_in_goal and not spawner.is_ball_in_field(ball_pos):
                 if recorder:
                     recorder.add_event("ball_out")
                 if run_ball:
-                    restart_after_stoppage()
+                    restart_after_stoppage("ball_out")
 
             elif run_ball and episode_length and now - episode_start > episode_length:
                 if recorder:
                     recorder.add_event("episode_timeout")
-                restart_after_stoppage()
+                restart_after_stoppage("episode_timeout")
+
+            elif run_ball and progress and progress.stuck(ball_pos, now):
+                if recorder:
+                    recorder.add_event("no_progress")
+                restart_after_stoppage("no_progress")

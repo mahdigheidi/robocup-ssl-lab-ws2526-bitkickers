@@ -118,3 +118,9 @@ def test_dagger_mixer_shares_and_switching():
     assert 0.45 < sum(shares) / len(shares) < 0.55
     with pytest.raises(ValueError):
         DaggerMixer(1.5)
+
+
+def test_dagger_can_drive_only_one_team():
+    mixer = DaggerMixer(0.0, random.Random(0), clock=Clock(), teams={True})
+    assert mixer.policy_drives(True, 1) and not mixer.scripted_drives(True, 1)
+    assert mixer.scripted_drives(False, 1) and not mixer.policy_drives(False, 1)

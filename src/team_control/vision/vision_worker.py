@@ -34,12 +34,10 @@ class VisionProcess:
             if new_vision_data.HasField("detection"):
                 new_detection_data = new_vision_data.detection
                 if self.frame_number < new_detection_data.frame_number:
-                    self.logs.info(f"{new_detection_data.frame_number=}")
                     # generates new frame
                     self.frame = Frame.from_proto(new_detection_data, self.cameras)
                     self.frame_number = self.frame.frame_number
                 if self.frame_number == new_detection_data.frame_number:
-                    self.logs.info(f"updating last one, {new_detection_data.camera_id}")
                     self.frame.update(new_detection_data)
                     if self.frame.is_completed:
                         self.send(self.frame)

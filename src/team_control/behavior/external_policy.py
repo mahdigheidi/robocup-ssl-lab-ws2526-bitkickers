@@ -28,8 +28,11 @@ class ExternalPolicy(Protocol):
 
     # Optional: `def reset(self) -> None`, called after robots or ball are teleported
     # (stoppage restarts), e.g. to clear a frame history.
+    # Optional: `def stoppage(self, why: str) -> None`, called before that, with why = goal_blue,
+    # goal_yellow, ball_out, episode_timeout, no_progress or wants_restart.
     # Optional: `wants_restart: bool`; while True (with --ball), team_control starts a new
     # episode right after this world state, e.g. when a learning policy has paused to train.
+    # Optional: `waiting: bool`; while True, the robots of a scripted team stand still as well.
 
 
 def load_external_policy(loader: str, checkpoint: str, team: str) -> ExternalPolicy:

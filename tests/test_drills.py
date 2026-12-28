@@ -34,8 +34,9 @@ def test_every_drill_gives_a_legal_start(drill):
         assert in_field(bx, by, margin=0)
         for (is_yellow, rid), (x, y, _) in start.poses.items():
             assert in_field(x, y, margin=drills.ROBOT_RADIUS), (seed, rid, x, y)
-            if rid == GOALIE_ID:  # a goalie stays at its own goal
-                assert abs(x - own_goal_x(is_yellow)) < FIELD_HALF_LENGTH / 2
+            if rid == GOALIE_ID:  # a goalie starts at its own goal, except in keeper_away
+                away = abs(x - own_goal_x(is_yellow)) >= FIELD_HALF_LENGTH / 2
+                assert not away or start.drill == "keeper_away"
             else:  # field players never start inside a defence area
                 assert not in_defense_area(x, y), (seed, drill, rid, x, y)
         # nobody starts on top of anyone else (the owner's ball in possession is the exception)
@@ -94,12 +95,14 @@ def test_possession_ball_is_at_a_dribbler():
     assert owners == {0, 1, 2, 3}  # the goalie gets the ball too
 
 
-def test_mixed_uses_every_drill_and_episode_lengths():
-    seen = {sample_start(random.Random(s), "mixed", ROBOTS).drill for s in range(200)}
-    assert seen == set(drills.DRILLS)
+@pytest.mark.parametrize("mix", drills.MIXES)
+def test_mixes_use_their_drills_and_episode_lengths(mix):
+    weights = drills.MIXES[mix]
+    assert sum(weights.values()) == pytest.approx(1.0)
+    assert {sample_start(random.Random(s), mix, ROBOTS).drill for s in range(200)} == set(weights)
     assert sample_start(random.Random(0), "random", ROBOTS).episode_length is None
     for seed in range(50):
-        start = sample_start(random.Random(seed), "mixed", ROBOTS)
+        start = sample_start(random.Random(seed), mix, ROBOTS)
         assert start.episode_length is not None
 
 
@@ -113,3 +116,48 @@ def test_one_team_only_and_seeded():
     assert a == b
     with pytest.raises(ValueError):
         sample_start(random.Random(0), "penalty", ROBOTS)
+
+
+def test_keeper_away_puts_one_goalie_on_the_field_sometimes_with_the_ball():
+    far, with_ball = 0, 0
+    for seed in SEEDS:
+        start = sample_start(random.Random(seed), "keeper_away", ROBOTS)
+        keepers = {y: start.poses[(y, GOALIE_ID)] for y in (True, False)}
+        away = [
+            y
+            for y, (x, ky, _) in keepers.items()
+            if not in_defense_area(x, ky, drills.ROBOT_RADIUS)
+        ]
+        assert away, seed
+        far += any(abs(keepers[y][0] - own_goal_x(y)) > FIELD_HALF_LENGTH for y in away)
+        with_ball += any(
+            math.dist(keepers[y][:2], start.ball[:2]) < BALL_AT_DRIBBLER + 1 for y in away
+        )
+    assert far > 0.3 * len(SEEDS)  # often in the other half
+    assert 0.25 * len(SEEDS) < with_ball < 0.55 * len(SEEDS)
+
+
+def test_attack_has_a_teammate_near_and_two_opponents_in_the_way():
+    for seed in SEEDS:
+        start = sample_start(random.Random(seed), "attack", ROBOTS)
+        ball = start.ball[:2]
+        owner = min(start.poses, key=lambda key: math.dist(start.poses[key][:2], ball))
+        attacking, goal = owner[0], (own_goal_x(not owner[0]), 0.0)
+        assert (
+            owner[1] != GOALIE_ID and math.dist(start.poses[owner][:2], ball) < BALL_AT_DRIBBLER + 1
+        )
+        assert ball[0] * goal[0] > 0  # in the half of the goal that is attacked
+        near = [
+            key
+            for key, pose in start.poses.items()
+            if key[0] == attacking
+            and key != owner
+            and math.dist(pose[:2], ball) <= drills.SUPPORT_DISTANCE[1]
+        ]
+        assert near, seed
+        between = [
+            key
+            for key, pose in start.poses.items()
+            if key[0] != attacking and math.dist(pose[:2], goal) < math.dist(ball, goal)
+        ]
+        assert len(between) >= 3, seed  # the goalie and two field players
