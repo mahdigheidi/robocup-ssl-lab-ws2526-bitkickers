@@ -43,7 +43,7 @@ def main():
         gc_q: Queue for game controller data (currently unused).
 
     Notes:
-        - All processes are joined at the end to ensure proper shutdown.
+        - If the team process ends, for example because of a wrong argument, everything ends.
         - This setup is currently configured for simulation (use_sim=True).
         - Ports and other parameters can be adjusted as needed.
     """
@@ -89,10 +89,13 @@ def main():
     vision_wkr.start()
     wmr.start()
     team.start()
-    # Wait for all processes to finish
-    vision_wkr.join()
-    wmr.join()
+
+    # The team process only ends by itself after --help or if something is wrong, for example with an
+    # argument or a policy. Then the others end too, so that whoever started this program notices it.
     team.join()
+    vision_wkr.terminate()
+    wmr.terminate()
+    raise SystemExit(team.exitcode)
 
 
 if __name__ == "__main__":
